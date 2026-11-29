@@ -71,19 +71,30 @@ jobs:
         if: always()
         run: |
           mkdir -p ../dist-black9cloud
-          cp build.log ../dist-black9cloud/build.log
+          cp build.log ../dist-black9cloud/build-log.txt
           cp patches/build/libs/*.mpp* ../dist-black9cloud/ 2>/dev/null || echo "no .mpp was built"
           ls -la ../dist-black9cloud
 
+      # The log tail goes into the commit message, so the reason of a failure can be read with
+      # plain git log, without the Actions log viewer or the artifact download.
       - name: Commit the patches file and the log to this branch
         if: always()
         working-directory: .
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add dist-black9cloud
+          git add -f dist-black9cloud
           git diff --cached --quiet && echo "nothing to commit" && exit 0
-          git commit -m "chore: Build output of the BLACK 9 CLOUD bundle [skip ci]"
+          {
+            echo "chore: Build output of the BLACK 9 CLOUD bundle [skip ci]"
+            echo
+            echo "Last 6000 characters of the build log:"
+            echo
+            echo '```'
+            tail -c 6000 dist-black9cloud/build-log.txt
+            echo '```'
+          } > /tmp/b9c-commit-message.txt
+          git commit -F /tmp/b9c-commit-message.txt
           git push origin HEAD:${GITHUB_REF_NAME}
 
       - name: Upload the patches file and the build log as an artifact
