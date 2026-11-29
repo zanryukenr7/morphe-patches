@@ -22,13 +22,18 @@ import java.util.Arrays;
  * The password screen of an app with the embedded encryption patch.
  *
  * On the first launch it sets the password, on every later launch it asks for it. After the
- * configured number of wrong attempts the app exits.
+ * configured number of wrong attempts the app exits. When the password is accepted, activities
+ * of the app that ran while it was locked are recreated, so they load the decrypted data.
  */
 public class B9CCryptoActivity extends Activity {
+
+    /** Whether the launcher activity of the app is to be started once the app is unlocked. */
+    static final String EXTRA_RELAUNCH = "app.black9cloud.extension.RELAUNCH";
 
     private static final int MIN_PASSWORD_LENGTH = 6;
 
     private SharedPreferences state;
+    private boolean relaunch;
     private boolean firstLaunch;
     private int wrongAttempts;
     private int maxAttempts = 10;
@@ -43,6 +48,7 @@ public class B9CCryptoActivity extends Activity {
 
         state = B9CCrypto.state(this);
         firstLaunch = !state.contains(B9CCrypto.KEY_VERIFIER);
+        relaunch = getIntent().getBooleanExtra(EXTRA_RELAUNCH, false);
 
         int configMax = readMaxAttempts();
         if (configMax > 0) {
@@ -50,6 +56,8 @@ public class B9CCryptoActivity extends Activity {
         }
 
         if (B9CCrypto.isUnlocked()) {
+            // Another password screen may have been open at the same time and accepted already.
+            setResult(RESULT_OK, new Intent().putExtra(EXTRA_RELAUNCH, relaunch));
             finish();
             return;
         }
@@ -158,9 +166,13 @@ public class B9CCryptoActivity extends Activity {
         }
 
         if (verify(password)) {
-            B9CCrypto.unlock(B9CCrypto.deriveOrNull(password.toCharArray(), currentSalt()));
-            Toast.makeText(this, "Unlocked", Toast.LENGTH_SHORT).show();
-            finish();
+            byte[] key = B9CCrypto.deriveOrNull(password.toCharArray(), currentSalt());
+            if (key == null) {
+                showError("This device cannot derive the encryption key.");
+                return;
+            }
+
+            unlock(key);
             return;
         }
 
@@ -201,8 +213,47 @@ public class B9CCryptoActivity extends Activity {
                 .commit();
 
         Arrays.fill(key, (byte) 0);
-        B9CCrypto.unlock(B9CCrypto.deriveOrNull(password.toCharArray(), salt));
+        byte[] fresh = B9CCrypto.deriveOrNull(password.toCharArray(), salt);
+        if (fresh == null) {
+            showError("This device cannot derive the encryption key.");
+            return;
+        }
+
+        unlock(fresh);
+    }
+
+    /**
+     * Makes the key of the app available, and lets the app continue.
+     */
+    private void unlock(byte[] key) {
+        B9CCrypto.unlock(key);
+        Toast.makeText(this, "Unlocked", Toast.LENGTH_SHORT).show();
+
+        // The launcher gate starts this screen for a result and opens the app itself.
+        setResult(RESULT_OK, new Intent().putExtra(EXTRA_RELAUNCH, relaunch));
+
+        if (!relaunch || startedByLauncherGate()) {
+            B9CCrypto.onUnlocked(this, false);
+        } else {
+            B9CCrypto.onUnlocked(this, true);
+        }
+
         finish();
+    }
+
+    private boolean startedByLauncherGate() {
+        return getCallingActivity() != null;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        // Two screens may have been started at once; the second one closes once one succeeded.
+        if (B9CCrypto.isUnlocked()) {
+            setResult(RESULT_OK, new Intent().putExtra(EXTRA_RELAUNCH, relaunch));
+            finish();
+        }
     }
 
     private boolean verify(String password) {

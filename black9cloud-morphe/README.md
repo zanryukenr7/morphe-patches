@@ -52,31 +52,74 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 |---|---|---|
 | Universal Proxy | Routes the traffic through an HTTP, HTTPS or SOCKS5 proxy | proxyEnabled, proxyType, proxyHost, proxyPort, failClosed |
 | Strip Debug Symbols (Beta) | Removes debug symbol files that ship with the native libraries | stripDebugSymbols |
-| Embedded Encrypted Storage (Beta) | Password screen on app start, AES-256-GCM encrypted preferences, encrypted file streams and encrypted `.b9c` backups of the app data | cryptoEnabled, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
+| Embedded Encrypted Storage (Beta) | Password screen before the app starts, transparent AES-256-GCM encryption of the app's preferences and internal files, encrypted `.b9c` backups with the app password or a separate one | cryptoEnabled, encryptPreferences, encryptAppFiles, launcherGate, addSettingsShortcut, addLauncherIcon, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
 
 A username and password for the proxy are never stored in the app: they are entered at runtime.
 
 ## The encrypted storage patch
 
-With the patch enabled, the app asks for a password on every cold start (and again after the
-auto-lock time in the background). The key is derived from the password with
+With the patch enabled, the app asks for a password before any of its activities runs: the
+icon of the app opens a gate that shows the password screen, and starts the real launcher
+activity once the password is accepted. The key is derived from the password with
 PBKDF2-HMAC-SHA256, 600000 iterations, and is held in memory only while the app is unlocked.
 There is no backdoor: a lost password means lost data.
 
-The extension `app.black9cloud.extension.B9CCrypto` offers the app:
+### Transparent encryption
+
+The patch rewrites the bytecode of the app, so that these calls of the app go through the
+extension without a change in the app's code:
+
+| Call of the app | Stored as |
+|---|---|
+| `Context.getSharedPreferences(name, mode)` / `Activity.getPreferences(mode)` | Every value AES-256-GCM encrypted, marked with `b9c1` and its type, in the same preferences file |
+| `Context.openFileOutput(name, mode)` | The file as `B9CF` + 12 byte IV + AES-256-GCM ciphertext; appending keeps a file encrypted |
+| `Context.openFileInput(name)` | Decrypted on the fly; a file without the marker (written before the patch) is read as it is |
+
+Only calls on a `Context` (or an `Activity` for `getPreferences`) with exactly those parameters
+are rewritten, so unrelated methods with the same name are left alone. Encrypted values and
+files carry a marker, and unmarked ones are read as they are, which is what keeps apps working
+that had data before the patch.
+
+While the app is locked (before the password is entered, e.g. in a service or a provider),
+encrypted values are never overwritten: a write to an encrypted value is dropped, an encrypted
+file cannot be written, and new values are stored as they are. Activities of the app that were
+created while it was locked are recreated when the password is accepted.
+
+### Backup and restore
+
+Long-press the icon of the app and choose **BLACK 9 CLOUD** (or use the optional home screen
+icon) for a screen with:
+
+* **Export encrypted backup (.b9c)**: a `B9C2` container (PBKDF2-HMAC-SHA256, 600000 iterations,
+  AES-256-GCM) over a ZIP with the preferences and files of the app *decrypted*, and the rest
+  of the data directory as it is. The backup password can be the password of the app or a
+  separate one.
+* **Restore from a .b9c backup**: the preferences are replaced through the encrypted preferences,
+  files are rewritten encrypted, so nothing stays in plain text in the app. Because the archive
+  holds the data decrypted, a backup can be restored after a reinstall or with a new app password.
+* **Lock this app now**.
+
+### Manual API
+
+The extension `app.black9cloud.extension.B9CCrypto` also offers:
 
 | API | What it does |
 |---|---|
 | `isUnlocked()` | Whether the password was entered in this process |
 | `encryptedPreferences(context, name)` | A `SharedPreferences` whose values are stored AES-256-GCM encrypted |
 | `openEncryptedOutputStream(file)` / `openEncryptedInputStream(file)` | File streams that encrypt and decrypt their content |
-| `B9CBackup.exportTo(context, out, password)` | Writes the data of the app as an encrypted `.b9c` archive (own backup password) |
-| `B9CBackup.restoreFrom(context, in, password)` | Restores the data of the app from a `.b9c` archive |
+| `B9CBackup.exportTo(context, out, password)` / `restoreFrom(context, in, password)` | The `.b9c` archive, as used by the settings screen |
 
-**Not encrypted:** the SQLite databases of the app. A Morphe extension is a DEX file, so a native
-database library such as SQLCipher cannot be merged into a patched app. Data that the app stores
-in a database stays in plain text; only the preferences and files that go through the helpers
-above are encrypted.
+### What is not encrypted
+
+* **SQLite databases** the app opens itself. A Morphe extension is a DEX file, so a native
+  database library such as SQLCipher cannot be merged into a patched app.
+* Files the app writes with `File`/`FileOutputStream` on `getFilesDir()`, on external storage
+  or in the cache, and files it shares with other apps (FileProvider) – only the two `Context`
+  file calls above are intercepted. If an app reads a file it wrote with `openFileOutput` through
+  a `File` path or shares it, turn *Encrypt App Files* off for that app.
+* On a modern, unrooted device no other app can read the private directory of an app anyway:
+  the encryption protects the data against root, ADB and backup extraction.
 
 ## Building the .mpp file
 
@@ -126,7 +169,8 @@ black9cloud-morphe/
     └── src/main/java/app/black9cloud/extension/
         ├── B9CIntroActivity.java  IntroLauncher.java
         ├── ProxyConfig.java
-        └── B9CCrypto.java  B9CCryptoActivity.java  B9CProps.java
+        └── B9CCrypto.java  B9CCryptoActivity.java  B9CLauncherActivity.java
+            B9CSettingsActivity.java  B9CBackup.java  B9CProps.java
 ```
 
 ## License
