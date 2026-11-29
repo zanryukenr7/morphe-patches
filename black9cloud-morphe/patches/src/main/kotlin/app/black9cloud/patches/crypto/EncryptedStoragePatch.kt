@@ -23,6 +23,7 @@ package app.black9cloud.patches.crypto
 
 import app.black9cloud.patches.util.B9CResources
 import app.black9cloud.patches.util.b9cLogger
+import app.black9cloud.patches.util.callWithContext
 import app.black9cloud.patches.util.injectAtApplicationOnCreate
 import app.black9cloud.patches.util.replaceCalls
 import app.morphe.patcher.patch.booleanOption
@@ -174,11 +175,7 @@ val encryptedStoragePatch = patch(
             },
         )
 
-        injectAtApplicationOnCreate(
-            """
-            invoke-static {p0}, $EXTENSION_PACKAGE/B9CCrypto;->gate(Landroid/content/Context;)V
-            """.trimIndent(),
-        )
+        injectAtApplicationOnCreate(callWithContext("$EXTENSION_PACKAGE/B9CCrypto;->gate(Landroid/content/Context;)V"))
 
         if (encryptPreferences == true) {
             val preferences = replaceCalls(

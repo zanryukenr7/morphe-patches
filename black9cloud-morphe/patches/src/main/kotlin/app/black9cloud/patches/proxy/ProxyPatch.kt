@@ -10,6 +10,7 @@ package app.black9cloud.patches.proxy
 import app.black9cloud.patches.util.EXTENSION_PACKAGE
 import app.black9cloud.patches.util.B9CResources
 import app.black9cloud.patches.util.b9cLogger
+import app.black9cloud.patches.util.callWithContext
 import app.black9cloud.patches.util.injectAtApplicationOnCreate
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
@@ -86,11 +87,7 @@ val proxyPatch = patch(
             },
         )
 
-        injectAtApplicationOnCreate(
-            """
-            invoke-static {p0}, L$EXTENSION_PACKAGE/ProxyConfig;->applyFromAssets(Landroid/content/Context;)V
-            """.trimIndent(),
-        )
+        injectAtApplicationOnCreate(callWithContext("L$EXTENSION_PACKAGE/ProxyConfig;->applyFromAssets(Landroid/content/Context;)V"))
 
         b9cLogger.info("[B9C] Proxy $proxyType $host:$port installed at app start (failClosed=$failClosed)")
     }

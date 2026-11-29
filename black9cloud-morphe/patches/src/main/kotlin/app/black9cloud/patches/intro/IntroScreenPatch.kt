@@ -11,6 +11,7 @@ package app.black9cloud.patches.intro
 import app.black9cloud.patches.util.EXTENSION_PACKAGE
 import app.black9cloud.patches.util.B9CResources
 import app.black9cloud.patches.util.b9cLogger
+import app.black9cloud.patches.util.callWithContext
 import app.black9cloud.patches.util.injectAtApplicationOnCreate
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.booleanOption
@@ -92,11 +93,7 @@ val introScreenPatch = patch(
             application.appendChild(activity)
         }
 
-        injectAtApplicationOnCreate(
-            """
-            invoke-static {p0}, L$EXTENSION_PACKAGE/IntroLauncher;->show(Landroid/content/Context;)V
-            """.trimIndent(),
-        )
+        injectAtApplicationOnCreate(callWithContext("L$EXTENSION_PACKAGE/IntroLauncher;->show(Landroid/content/Context;)V"))
 
         b9cLogger.info("[B9C] Intro screen installed (${duration}ms, tagline=$introShowTagline)")
     }

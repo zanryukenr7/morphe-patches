@@ -259,10 +259,21 @@ internal fun classDefByPrefixes(prefixes: List<String>): List<String> {
 }
 
 /**
+ * An smali instruction calling the static extension method [methodReference] with the
+ * Application as its only argument.
+ *
+ * The range form is used on purpose: `onCreate()` of an app may have dozens of registers, and
+ * then `p0` is a register above v15, which only the range form can encode.
+ */
+internal fun callWithContext(methodReference: String) =
+    "invoke-static/range {p0 .. p0}, $methodReference"
+
+/**
  * Injects [smaliInstructions] at the start of `Application.onCreate()` of the app.
  *
  * The instructions may only use parameter registers (such as `p0`), because the free registers
- * of the method are not known here.
+ * of the method are not known here, and in the range form, see [callWithContext], because the
+ * register count of the method is not known here either.
  *
  * @throws PatchException If the app has no Application class with an `onCreate()` method.
  */
