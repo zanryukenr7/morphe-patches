@@ -1,0 +1,61 @@
+name: Build BLACK 9 CLOUD bundle
+
+# Builds the BLACK 9 CLOUD Morphe patch bundle in black9cloud-morphe/ and uploads the
+# resulting .mpp file as an artifact.
+#
+# Morphe Patcher is published to GitHub Packages, which needs authentication even for public
+# packages. The workflow uses the automatic GITHUB_TOKEN by default. If that token cannot read
+# the packages, add two repository secrets (Settings > Secrets and variables > Actions):
+#   GPR_USER = a GitHub user name
+#   GPR_KEY  = a classic PAT with the read:packages scope
+# and the build uses them instead.
+
+on:
+  push:
+    branches:
+      - 'arena/**'
+    paths:
+      - 'black9cloud-morphe/**'
+      - '.github/workflows/build_black9cloud_bundle.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build .mpp
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: black9cloud-morphe
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Build the patches file
+        env:
+          GITHUB_ACTOR: ${{ secrets.GPR_USER || github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :patches:buildAndroid --no-daemon --stacktrace
+
+      - name: List the build output
+        if: always()
+        run: ls -la patches/build/libs/ || true
+
+      - name: Upload the patches file
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: black9cloud-mpp
+          path: black9cloud-morphe/patches/build/libs/*.mpp*
+          if-no-files-found: error

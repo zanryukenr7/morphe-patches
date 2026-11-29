@@ -1,0 +1,53 @@
+package app.black9cloud.extension;
+
+import android.content.Context;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
+
+/**
+ * Reads the configuration files a patch writes into the assets of the app.
+ *
+ * Patches bake their options into these files, so the extension code has no settings of its
+ * own and nothing has to be stored in the app by the patcher.
+ */
+final class B9CProps {
+
+    private B9CProps() {
+    }
+
+    /**
+     * @return The properties of the asset, or null if the app has no such asset.
+     */
+    static Properties read(Context context, String fileName) {
+        try (InputStream stream = context.getAssets().open(fileName)) {
+            Properties properties = new Properties();
+            properties.load(stream);
+            return properties;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static boolean bool(Properties properties, String key, boolean fallback) {
+        String value = properties.getProperty(key);
+        return value == null ? fallback : Boolean.parseBoolean(value.trim());
+    }
+
+    static int integer(Properties properties, String key, int fallback) {
+        try {
+            return Integer.parseInt(properties.getProperty(key, String.valueOf(fallback)).trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    static long longer(Properties properties, String key, long fallback) {
+        try {
+            return Long.parseLong(properties.getProperty(key, String.valueOf(fallback)).trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+}
