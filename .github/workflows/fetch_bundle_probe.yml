@@ -8,22 +8,50 @@ on:
 
 env:
   BUNDLE_URL: https://tmpfiles.org/dl/1795969826.3af85931f8b7521b/woAs3npksF5C/black9cloud-bundle.zip
+  BUNDLE_PAGE: https://tmpfiles.org/1795969826.3af85931f8b7521b/woAs3npksF5C/black9cloud-bundle.zip
 
 jobs:
   probe:
     name: Download and inspect bundle
     runs-on: ubuntu-latest
     steps:
-      - name: Download bundle
+      - name: Diagnose download
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p work
           cd work
-          curl -fL --retry 3 --retry-delay 5 -o black9cloud-bundle.zip "$BUNDLE_URL"
-          ls -la black9cloud-bundle.zip
-          file black9cloud-bundle.zip || true
+          : > diagnostics.txt
+          {
+            echo "### date: $(date -u)"
+            echo "### runner: $(uname -a)"
+            echo
+            echo "### curl -sSI (HEAD) on direct /dl/ URL"
+            curl -sS -I -L --max-time 60 "$BUNDLE_URL" 2>&1 | head -40
+            echo
+            echo "### curl -sSI (HEAD) on page URL"
+            curl -sS -I -L --max-time 60 "$BUNDLE_PAGE" 2>&1 | head -40
+            echo
+            echo "### GET direct /dl/ URL (body head, status, size)"
+            code=$(curl -sS -L --max-time 300 -o black9cloud-bundle.zip -w '%{http_code}' "$BUNDLE_URL" 2>&1)
+            echo "curl exit=$? http_code=$code"
+            ls -la black9cloud-bundle.zip 2>&1
+            echo "--- body head ---"
+            head -c 600 black9cloud-bundle.zip 2>&1 | tr -d '\0'
+            echo
+            echo
+            echo "### GET page URL (body head)"
+            code=$(curl -sS -L --max-time 120 -o page.html -w '%{http_code}' "$BUNDLE_PAGE" 2>&1)
+            echo "curl exit=$? http_code=$code"
+            head -c 1500 page.html 2>&1
+            echo
+            echo
+            echo "### file type"
+            file black9cloud-bundle.zip 2>&1
+          } >> diagnostics.txt 2>&1
+          cat diagnostics.txt
 
       - name: Unpack and list
+        if: hashFiles('work/black9cloud-bundle.zip') != ''
         run: |
           set -euo pipefail
           cd work
@@ -32,10 +60,6 @@ jobs:
           du -sh bundle
           echo "=== top level ==="
           ls -la bundle
-          echo "=== file list (first 400) ==="
-          find bundle -type f -printf '%10s  %p\n' | sort -k2 | head -400
-          echo "=== total file count ==="
-          find bundle -type f | wc -l
           {
             echo "# black9cloud-bundle.zip contents"
             echo
@@ -43,22 +67,21 @@ jobs:
             find bundle -type f -printf '%10s  %p\n' | sort -k2 | head -2000
             echo '```'
           } > bundle-contents.md
-
-      - name: Show build config files
-        run: |
-          cd work
+          find bundle -type f | wc -l
+          echo "=== build config files ==="
           for f in $(find bundle -maxdepth 3 -type f \( -name '*.gradle.kts' -o -name 'settings.gradle*' -o -name 'gradle.properties' -o -name 'package.json' -o -name 'README*' -o -name '*.toml' \) | head -20); do
             echo "########## $f"
-            head -c 4000 "$f" || true
+            head -c 3000 "$f" || true
             echo
           done
 
-      - name: Upload bundle artifact
+      - name: Upload artifact
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: black9cloud-bundle
           archive: false
           path: |
+            work/diagnostics.txt
             work/black9cloud-bundle.zip
             work/bundle-contents.md
