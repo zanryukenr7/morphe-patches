@@ -27,7 +27,7 @@ val stripDensitiesPatch = patch(
     )
 
     execute {
-        val keep = keepDensity.lowercase()
+        val keep = (keepDensity ?: "xxhdpi").lowercase()
         val densities = setOf("ldpi", "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi", "tvdpi")
 
         val removed = mutableListOf<String>()

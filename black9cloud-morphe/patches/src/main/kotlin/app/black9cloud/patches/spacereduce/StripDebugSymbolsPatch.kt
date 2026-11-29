@@ -31,7 +31,7 @@ val stripDebugSymbolsPatch = patch(
     )
 
     execute {
-        if (!stripDebugSymbols) {
+        if (stripDebugSymbols != true) {
             b9cLogger.info("[B9C] Debug symbol stripping is off, nothing removed")
             return@execute
         }

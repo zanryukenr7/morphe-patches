@@ -28,7 +28,7 @@ val blockMediaStoreScanPatch = patch(
             val matches = classDef.methods.any { it.name in scanMethods }
             if (!matches) return@classDefForEach
 
-            val mutableClass = mutableClassDefByOrNull(classDef) ?: return@classDefForEach
+            val mutableClass = mutableClassDefByOrNull(classDef.type) ?: return@classDefForEach
 
             mutableClass.methods.toList().forEach { method ->
                 if (method.name !in scanMethods) return@forEach

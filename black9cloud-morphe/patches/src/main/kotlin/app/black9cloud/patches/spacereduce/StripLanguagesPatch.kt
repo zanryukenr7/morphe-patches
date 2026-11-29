@@ -27,7 +27,7 @@ val stripLanguagesPatch = patch(
     )
 
     execute {
-        val keep = keepLanguage.lowercase()
+        val keep = (keepLanguage ?: "en").lowercase()
         val removed = mutableListOf<String>()
 
         listDecodableFiles("res/values*").forEach { path ->

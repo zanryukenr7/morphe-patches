@@ -27,7 +27,7 @@ val stripArchitecturesPatch = patch(
     )
 
     execute {
-        val keep = keepArch.lowercase()
+        val keep = (keepArch ?: "arm64-v8a").lowercase()
         val architectures = setOf("arm64-v8a", "armeabi-v7a", "armeabi", "x86", "x86_64", "mips", "mips64")
 
         val removed = listApkEntries("lib/")

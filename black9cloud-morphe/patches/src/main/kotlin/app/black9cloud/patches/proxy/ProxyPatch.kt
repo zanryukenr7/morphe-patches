@@ -64,9 +64,9 @@ val proxyPatch = patch(
     )
 
     execute {
-        val host = proxyHost.trim()
+        val host = (proxyHost ?: "").trim()
 
-        if (!proxyEnabled || host.isEmpty()) {
+        if (proxyEnabled != true || host.isEmpty()) {
             b9cLogger.info("[B9C] Proxy is disabled or has no host, nothing patched")
             return@execute
         }
@@ -79,10 +79,10 @@ val proxyPatch = patch(
         B9CResources.writeAsset(
             "b9c_proxy.properties",
             buildString {
-                appendLine("type=${proxyType.uppercase()}")
+                appendLine("type=${(proxyType ?: "SOCKS5").uppercase()}")
                 appendLine("host=$host")
                 appendLine("port=$port")
-                appendLine("failClosed=$failClosed")
+                appendLine("failClosed=${failClosed ?: true}")
             },
         )
 

@@ -288,6 +288,22 @@ public final class B9CCrypto {
         }
 
         @Override
+        public Set<String> getStringSet(String key, Set<String> defValues) {
+            String value = read(key, null);
+            if (value == null) {
+                return defValues;
+            }
+
+            Set<String> values = new HashSet<>();
+            for (String entry : value.split("\\u0001")) {
+                if (!entry.isEmpty()) {
+                    values.add(entry);
+                }
+            }
+            return values;
+        }
+
+        @Override
         public boolean contains(String key) {
             return store.contains(key);
         }
@@ -324,6 +340,18 @@ public final class B9CCrypto {
                 }
 
                 @Override
+                public Editor putStringSet(String key, Set<String> values) {
+                    StringBuilder joined = new StringBuilder();
+                    for (String value : values) {
+                        if (joined.length() > 0) {
+                            joined.append('\u0001');
+                        }
+                        joined.append(value);
+                    }
+                    return putString(key, joined.toString());
+                }
+
+                @Override
                 public Editor remove(String key) {
                     editor.remove(key);
                     return this;
@@ -336,8 +364,8 @@ public final class B9CCrypto {
                 }
 
                 @Override
-                public void commit() {
-                    editor.commit();
+                public boolean commit() {
+                    return editor.commit();
                 }
 
                 @Override

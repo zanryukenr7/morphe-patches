@@ -74,7 +74,7 @@ internal object PngChunkStripper {
         val stripped = output.toByteArray()
         file.writeBytes(stripped)
 
-        return original.size - stripped.size
+        return (original.size - stripped.size).toLong()
     }
 
     private fun readInt(bytes: ByteArray, offset: Int): Int =

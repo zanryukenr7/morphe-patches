@@ -29,7 +29,7 @@ val webViewPrivacyPatch = patch(
             val matches = classDef.methods.any { it.name in B9C.WEBVIEW_HARDENING_METHODS }
             if (!matches) return@classDefForEach
 
-            val mutableClass = mutableClassDefByOrNull(classDef) ?: return@classDefForEach
+            val mutableClass = mutableClassDefByOrNull(classDef.type) ?: return@classDefForEach
 
             mutableClass.methods.toList().forEach { method ->
                 if (method.name !in B9C.WEBVIEW_HARDENING_METHODS) return@forEach

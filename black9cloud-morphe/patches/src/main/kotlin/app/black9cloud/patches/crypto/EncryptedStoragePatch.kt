@@ -63,7 +63,7 @@ val encryptedStoragePatch = patch(
     )
 
     execute {
-        if (!cryptoEnabled) {
+        if (cryptoEnabled != true) {
             b9cLogger.info("[B9C] Embedded encryption is disabled, nothing patched")
             return@execute
         }

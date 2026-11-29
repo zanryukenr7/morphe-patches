@@ -72,7 +72,7 @@ val stripSensitivePermissionsPatch = patch(
                     else -> keepContacts
                 }
 
-                if (!keep) permissionsToRemove += element
+                if (keep != true) permissionsToRemove += element
             }
 
             permissionsToRemove.forEach { it.parentNode.removeChild(it) }

@@ -31,7 +31,7 @@ val telemetryNeutralizerPatch = patch(
             val matches = classDef.methods.any { it.isDeviceIdGetter() }
             if (!matches) return@classDefForEach
 
-            val mutableClass = mutableClassDefByOrNull(classDef) ?: return@classDefForEach
+            val mutableClass = mutableClassDefByOrNull(classDef.type) ?: return@classDefForEach
 
             mutableClass.methods.toList().forEach { method ->
                 if (!method.isDeviceIdGetter()) return@forEach

@@ -28,7 +28,7 @@ val blockSelfUpdatersPatch = patch(
             val matches = classDef.methods.any { it.name.isSelfUpdaterMethod() }
             if (!matches) return@classDefForEach
 
-            val mutableClass = mutableClassDefByOrNull(classDef) ?: return@classDefForEach
+            val mutableClass = mutableClassDefByOrNull(classDef.type) ?: return@classDefForEach
 
             mutableClass.methods.toList().forEach { method ->
                 if (!method.name.isSelfUpdaterMethod()) return@forEach

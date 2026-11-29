@@ -58,7 +58,7 @@ val introScreenPatch = patch(
     )
 
     execute {
-        if (!introEnabled) {
+        if (introEnabled != true) {
             b9cLogger.info("[B9C] Intro screen is disabled, nothing patched")
             return@execute
         }
@@ -75,7 +75,7 @@ val introScreenPatch = patch(
             buildString {
                 appendLine("durationMs=$duration")
                 appendLine("showTagline=$introShowTagline")
-                appendLine("bgColor=${introBgColor.trim()}")
+                appendLine("bgColor=${(introBgColor ?: "#FFFFFF").trim()}")
             },
         )
 

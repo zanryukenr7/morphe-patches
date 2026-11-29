@@ -270,7 +270,7 @@ internal fun injectAtApplicationOnCreate(smaliInstructions: String) {
     val applicationClass = classDefByOrNull { it.superclass == "Landroid/app/Application;" }
         ?: throw PatchException("Could not find the Application class of this app.")
 
-    val mutableClass = mutableClassDefByOrNull(applicationClass)
+    val mutableClass = mutableClassDefByOrNull(applicationClass.type)
         ?: throw PatchException("Could not modify the Application class of this app.")
 
     val onCreate = mutableClass.methods.firstOrNull {
