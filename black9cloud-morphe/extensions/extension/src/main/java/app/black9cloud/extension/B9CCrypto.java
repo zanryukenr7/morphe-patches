@@ -91,6 +91,7 @@ public final class B9CCrypto {
     private static long lastBackgroundTime;
     private static boolean callbacksRegistered;
     private static boolean shortcutPublished;
+    private static int lockScreensStarted;
 
     /** Activities of the app that were created while it was locked, to recreate on unlock. */
     private static final List<WeakReference<Activity>> createdWhileLocked = new ArrayList<>();
@@ -185,6 +186,11 @@ public final class B9CCrypto {
      *                 password was entered, which is the case when the lock closed the app.
      */
     static void showLockScreen(Context context, boolean relaunch) {
+        if (lockScreensStarted > 0) {
+            // One password screen at a time.
+            return;
+        }
+
         Intent intent = new Intent(context, B9CCryptoActivity.class);
         intent.putExtra(B9CCryptoActivity.EXTRA_RELAUNCH, relaunch);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -195,6 +201,21 @@ public final class B9CCrypto {
         } catch (Exception e) {
             // Starting the activity failed. The app keeps running locked.
         }
+    }
+
+    /**
+     * The password screen counts its started instances, so the app does not stack them up.
+     */
+    static void lockScreenStarted() {
+        lockScreensStarted++;
+    }
+
+    static void lockScreenStopped() {
+        lockScreensStarted = Math.max(0, lockScreensStarted - 1);
+    }
+
+    static void lockScreenDestroyed() {
+        lockScreensStarted = 0;
     }
 
     /**
@@ -250,14 +271,20 @@ public final class B9CCrypto {
      */
     static void startLauncher(Context context) {
         String target = launcherClass(context);
-        if (target == null) {
-            return;
+        Intent intent;
+        if (target != null) {
+            intent = new Intent();
+            intent.setClassName(context, target);
+            intent.setAction(Intent.ACTION_MAIN);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        } else {
+            // Without the gate, the launcher activity still carries the launcher intent filter.
+            intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (intent == null) {
+                return;
+            }
         }
 
-        Intent intent = new Intent();
-        intent.setClassName(context, target);
-        intent.setAction(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
         try {
@@ -359,11 +386,16 @@ public final class B9CCrypto {
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
                     new GCMParameterSpec(GCM_TAG_BITS, iv));
 
-            CryptoFileOutputStream encrypted = new CryptoFileOutputStream(out, cipher);
-            if (previous != null) {
-                encrypted.write(previous);
+            try {
+                CryptoFileOutputStream encrypted = new CryptoFileOutputStream(out, cipher);
+                if (previous != null) {
+                    encrypted.write(previous);
+                }
+                return encrypted;
+            } catch (IOException e) {
+                closeQuietly(out);
+                throw e;
             }
-            return encrypted;
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {

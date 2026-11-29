@@ -246,6 +246,24 @@ public class B9CCryptoActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        B9CCrypto.lockScreenStarted();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        B9CCrypto.lockScreenStopped();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        B9CCrypto.lockScreenDestroyed();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
 

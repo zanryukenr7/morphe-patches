@@ -45,7 +45,7 @@ import javax.crypto.spec.SecretKeySpec;
  *               files/&lt;path&gt;               the files of the app that are stored as they are
  *               efiles/&lt;path&gt;              the files of the app that are stored encrypted,
  *                                          decrypted for the archive
- *               databases/..., app_*/...      everything else, as it is on disk
+ *               databases/..., app_webview/... everything else, as it is on disk
  * </pre>
  *
  * The preferences and files are stored decrypted inside the archive, so the archive does not
