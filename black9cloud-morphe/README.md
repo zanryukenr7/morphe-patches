@@ -84,7 +84,7 @@ extension without a change in the app's code:
 | `Context.openFileOutput(name, mode)` | The file as `B9CF` + 12 byte IV + AES-256-GCM ciphertext; appending keeps a file encrypted |
 | `Context.openFileInput(name)` | Decrypted on the fly; a file without the marker (written before the patch) is read as it is |
 | `new FileOutputStream(file)` / `FileWriter` / `PrintWriter` / `PrintStream` | The same file format; the app still gets the class it asked for |
-| `new FileInputStream(file)` / `FileReader` / `Scanner(file)` | Decrypted on the fly |
+| `new FileInputStream(file)` / `FileReader` | Decrypted on the fly |
 | `Files.newOutputStream` / `Files.newInputStream` | The same, for the `java.nio.file` API |
 | `File.length()` | The length of the decrypted content, not of the file with its header and tag |
 | `BitmapFactory.decodeFile(path)` | Decrypted before decoding, so images an app stores still load |
@@ -158,6 +158,7 @@ The extension `app.black9cloud.extension.B9CCrypto` also offers:
 * Files a native library opens by path, and files the app hands to another app by path
   (FileProvider, `Intent.EXTRA_STREAM` with a `file://` URI): no Java hook sees them. Turn
   *Encrypt Java File Streams* off for an app that loses files that way.
+* `java.util.Scanner` on a file: the class is final, so no subclass can decrypt for it.
 * SQLite databases, see above, and files the app keeps in its cache directory on purpose.
 * On a modern, unrooted device no other app can read the private directory of an app anyway:
   the encryption protects the data against root, ADB and backup extraction.
@@ -215,7 +216,7 @@ black9cloud-morphe/
         ├── B9CBackup.java  B9CShare.java  B9CShareProvider.java
         ├── B9CFileStreams.java  B9CFileOutputStream.java  B9CFileInputStream.java
         └── B9CFileReader.java  B9CFileWriter.java  B9CPrintWriter.java
-            B9CPrintStream.java  B9CScanner.java  B9CProps.java
+            B9CPrintStream.java  B9CProps.java
 ```
 
 ## License

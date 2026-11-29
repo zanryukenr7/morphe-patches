@@ -17,7 +17,7 @@ public final class B9CPrintStream extends PrintStream {
     }
 
     public B9CPrintStream(File file, String charsetName) throws IOException {
-        super(output(file), charsetName);
+        super(output(file), false, charsetName);
     }
 
     public B9CPrintStream(String name) throws IOException {

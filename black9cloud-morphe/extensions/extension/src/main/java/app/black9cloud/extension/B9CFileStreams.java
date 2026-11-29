@@ -1,7 +1,7 @@
 package app.black9cloud.extension;
 
 import java.io.File;
-import java.io.FileNotFoundException;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -146,7 +146,7 @@ public final class B9CFileStreams {
     static Reader readerFor(File file, String charsetName) throws IOException {
         InputStream in = inputFor(file);
         if (in == null) {
-            in = new java.io.FileInputStream(file);
+            in = new FileInputStream(file);
         }
         return new InputStreamReader(in, charset(charsetName));
     }

@@ -56,8 +56,8 @@ import android.util.Base64;
  *   <li>{@code Context.getSharedPreferences} and {@code Activity.getPreferences},</li>
  *   <li>{@code Context.openFileOutput} and {@code Context.openFileInput},</li>
  *   <li>the constructors of {@code FileOutputStream}, {@code FileInputStream}, {@code FileReader},
- *       {@code FileWriter}, {@code PrintWriter}, {@code PrintStream} and {@code Scanner} that take
- *       a file or a path, replaced by those of the classes of {@link B9CFileStreams},</li>
+ *       {@code FileWriter}, {@code PrintWriter} and {@code PrintStream} that take a file or a
+ *       path, replaced by those of the classes of {@link B9CFileStreams},</li>
  *   <li>{@code File.length}, {@code BitmapFactory.decodeFile} and the file methods of
  *       {@code java.nio.file.Files},</li>
  *   <li>the external storage directories of the app, which point into its private, encrypted
