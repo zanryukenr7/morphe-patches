@@ -2,8 +2,9 @@ name: Build BLACK 9 CLOUD bundle
 
 # Builds the BLACK 9 CLOUD Morphe patch bundle in black9cloud-morphe/.
 #
-# The built .mpp file and the build log are copied to dist-black9cloud/ and committed to the
-# same branch, so they can be fetched with plain git as well as from the Actions artifact.
+# The built .mpp file, the build log and a patches-bundle.json manifest for Morphe Manager are
+# copied to dist-black9cloud/ and committed to the same branch, so they can be fetched with
+# plain git, from the Actions artifact, or as a patch source in Morphe Manager.
 #
 # Morphe Patcher is published to GitHub Packages, which needs authentication even for public
 # packages. The workflow uses the automatic GITHUB_TOKEN by default. If that token cannot read
@@ -75,6 +76,31 @@ jobs:
           cp build.log ../dist-black9cloud/build-log.txt
           cp patches/build/libs/*.mpp* ../dist-black9cloud/ 2>/dev/null || echo "no .mpp was built"
           ls -la ../dist-black9cloud
+
+      # Morphe Manager reads a patches-bundle.json to find the version and the .mpp file of a
+      # source. The file is written next to the .mpp, so the branch can be added as a source
+      # with the raw URL of this file. The bundle is not signed, so no public key is declared.
+      - name: Write the Morphe patch source manifest
+        if: always()
+        working-directory: .
+        run: |
+          MPP=$(ls dist-black9cloud/*.mpp 2>/dev/null | head -n 1)
+          if [ -z "$MPP" ]; then
+            echo "no .mpp to describe" | tee -a black9cloud-morphe/build.log
+            exit 0
+          fi
+          VERSION=$(sed -nE 's/^version *= *//p' black9cloud-morphe/gradle.properties | head -n 1)
+          BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/${GITHUB_REF_NAME}/dist-black9cloud"
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%S)
+          {
+            echo "{"
+            echo "  \"created_at\": \"$NOW\","
+            echo "  \"description\": \"BLACK 9 CLOUD $VERSION: universal privacy, space reduction and storage isolation patches, intro screen, and the optional per-app encrypted storage with .b9c backup.\","
+            echo "  \"download_url\": \"$BASE/$(basename "$MPP")\","
+            echo "  \"version\": \"$VERSION\""
+            echo "}"
+          } > dist-black9cloud/patches-bundle.json
+          cat dist-black9cloud/patches-bundle.json
 
       # The log tail goes into the commit message, so the reason of a failure can be read with
       # plain git log, without the Actions log viewer or the artifact download.
