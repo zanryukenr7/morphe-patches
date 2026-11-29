@@ -19,7 +19,7 @@ val blockDataLeakPatch = patch(
         "Rewrites the MediaStore _data column name, so apps cannot read the raw filesystem " +
             "path of a media file. Apps that show the file path of a photo or video break " +
             "with this patch.",
-    default = true,
+    default = false,
 ) {
     execute {
         val replaced = replaceStrings(

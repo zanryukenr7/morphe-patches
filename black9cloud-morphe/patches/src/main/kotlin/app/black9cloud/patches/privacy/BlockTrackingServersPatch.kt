@@ -18,7 +18,7 @@ val blockTrackingServersPatch = patch(
     description =
         "Rewrites the hostnames of known tracking and telemetry servers to 127.0.0.1, " +
             "so the requests of the app to them fail.",
-    default = true,
+    default = false,
 ) {
     execute {
         val replacements = B9C.TRACKER_DOMAINS.map { domain ->

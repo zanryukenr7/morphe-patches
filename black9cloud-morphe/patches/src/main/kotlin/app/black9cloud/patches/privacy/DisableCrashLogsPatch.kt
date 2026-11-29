@@ -17,7 +17,7 @@ val disableCrashLogsPatch = patch(
     description =
         "Neutralizes crash reporting SDKs (Crashlytics, Bugsnag, New Relic, Sentry, App Center), " +
             "so no crash report or debug log is written or uploaded.",
-    default = true,
+    default = false,
 ) {
     execute {
         val neutralized = forEachMethodOfClassWithPrefix(B9C.CRASH_SDK_PREFIXES) { method ->

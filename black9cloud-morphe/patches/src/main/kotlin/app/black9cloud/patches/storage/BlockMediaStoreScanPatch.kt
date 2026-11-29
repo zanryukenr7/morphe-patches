@@ -16,7 +16,7 @@ val blockMediaStoreScanPatch = patch(
     name = "Block Bulk MediaStore Scans",
     description =
         "Neutralizes the methods of the app that scan the whole media library of the device.",
-    default = true,
+    default = false,
 ) {
     execute {
         val scanMethods = listOf("query", "bulkScan", "scanAll", "getAllMediaUris", "listAllImages")

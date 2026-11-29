@@ -18,7 +18,7 @@ val stripExternalStoragePatch = patch(
         "Removes the external storage and media permissions, so the app only uses its private " +
             "storage or the system file picker. Apps that browse the device storage break " +
             "without them.",
-    default = true,
+    default = false,
 ) {
     execute {
         document("AndroidManifest.xml").use { manifest ->

@@ -19,7 +19,7 @@ val stripSensitivePermissionsPatch = patch(
         "Removes dangerous permissions (camera, microphone, location, contacts, SMS, calendar) " +
             "from the manifest. Apps that need a permission to work break without it, " +
             "so keep the permissions the app needs.",
-    default = true,
+    default = false,
 ) {
     val keepCamera by booleanOption(
         key = "keepCamera",

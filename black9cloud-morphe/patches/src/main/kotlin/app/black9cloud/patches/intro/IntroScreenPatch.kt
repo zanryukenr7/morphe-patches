@@ -24,7 +24,7 @@ import org.w3c.dom.Element
 val introScreenPatch = patch(
     name = "BLACK 9 CLOUD Intro Screen",
     description = "Shows the BLACK 9 CLOUD emblem for a moment when the app starts.",
-    default = true,
+    default = false,
 ) {
     extendWith("extensions/b9c.mpe")
 

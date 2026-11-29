@@ -18,7 +18,7 @@ val webViewPrivacyPatch = patch(
     description =
         "Neutralizes the WebSettings calls that enable app cache, DOM storage, file access and " +
             "form data saving in in-app WebView browsers.",
-    default = true,
+    default = false,
 ) {
     execute {
         var hardened = 0

@@ -17,7 +17,7 @@ val blockSelfUpdatersPatch = patch(
     description =
         "Neutralizes the methods that check for, download and install app updates, " +
             "so updates only come from the app store.",
-    default = true,
+    default = false,
 ) {
     execute {
         var blocked = 0

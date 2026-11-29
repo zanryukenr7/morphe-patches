@@ -19,7 +19,7 @@ val removeTrackingSdksPatch = patch(
         "Neutralizes known tracking, ad and analytics SDKs (Adjust, AppsFlyer, Firebase Analytics, " +
             "Branch, Segment, Mixpanel, Amplitude, Facebook App Events, ...) by replacing their " +
             "method bodies with neutral returns.",
-    default = true,
+    default = false,
 ) {
     execute {
         val neutralized = forEachMethodOfClassWithPrefix(B9C.TRACKER_SDK_PREFIXES) { method ->

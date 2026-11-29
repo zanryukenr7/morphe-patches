@@ -17,7 +17,7 @@ val stripLanguagesPatch = patch(
     description =
         "Removes the string resources of every language but the kept one. The default keeps " +
             "English (en).",
-    default = true,
+    default = false,
 ) {
     val keepLanguage by stringOption(
         key = "keepLanguage",

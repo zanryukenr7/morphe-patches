@@ -19,7 +19,7 @@ val telemetryNeutralizerPatch = patch(
     description =
         "Returns neutral values for Android ID, IMEI, advertising ID, serial number, MAC address " +
             "and other hardware identifier getters.",
-    default = true,
+    default = false,
 ) {
     execute {
         var neutralized = 0

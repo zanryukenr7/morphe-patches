@@ -17,7 +17,7 @@ val blockPushPrecachePatch = patch(
     name = "Block Notification Pre-Cache",
     description =
         "Neutralizes the methods that pre-download the images and videos of rich notifications.",
-    default = true,
+    default = false,
 ) {
     execute {
         var blocked = 0

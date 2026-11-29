@@ -17,7 +17,7 @@ val stripDensitiesPatch = patch(
     description =
         "Removes the drawable and mipmap files of every screen density but the kept one. " +
             "The default keeps xxhdpi.",
-    default = true,
+    default = false,
 ) {
     val keepDensity by stringOption(
         key = "keepDensity",

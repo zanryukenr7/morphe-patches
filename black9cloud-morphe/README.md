@@ -9,7 +9,11 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 
 ## Patches
 
-### 🔒 Privacy (default ON)
+Every patch of this bundle is universal, that is not tied to one app. Morphe refuses to load a
+bundle in which a universal patch is enabled by default, so **all patches here are opt-in**:
+in expert mode, tick the patches you want for the app you are patching.
+
+### 🔒 Privacy (opt-in)
 
 | Patch | What it does | Options |
 |---|---|---|
@@ -23,7 +27,7 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 | Block Notification Pre-Cache | Neutralizes the methods that pre-download rich notification media | |
 | WebView Privacy Hardening | Neutralizes WebSettings app cache, DOM storage and file access calls | |
 
-### ✂️ Space reduction (default ON)
+### ✂️ Space reduction (opt-in)
 
 | Patch | What it does | Options |
 |---|---|---|
@@ -32,7 +36,7 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 | Strip Unused Screen Densities | Removes the drawables and mipmaps of every density but one | keepDensity (default `xxhdpi`) |
 | Compress Resources | Losslessly strips the metadata chunks of every PNG | |
 
-### 📁 Storage isolation (default ON)
+### 📁 Storage isolation (opt-in)
 
 | Patch | What it does |
 |---|---|
@@ -40,13 +44,13 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 | Block MediaStore _data Leakage | Rewrites the `_data` column name, so raw filesystem paths cannot be read |
 | Block Bulk MediaStore Scans | Neutralizes the methods that scan the whole media library |
 
-### 🐉 Branding (default ON)
+### 🐉 Branding (opt-in)
 
 | Patch | What it does | Options |
 |---|---|---|
 | BLACK 9 CLOUD Intro Screen | Shows the emblem when the app starts | introEnabled, introDurationMs, introShowTagline, introBgColor |
 
-### ⚙️ Opt-in patches (default OFF)
+### ⚙️ More patches (opt-in)
 
 | Patch | What it does | Options |
 |---|---|---|

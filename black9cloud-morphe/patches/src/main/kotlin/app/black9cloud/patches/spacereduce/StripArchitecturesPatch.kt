@@ -17,7 +17,7 @@ val stripArchitecturesPatch = patch(
     description =
         "Removes the native libraries (.so) of every CPU architecture but the kept one. " +
             "The default keeps arm64-v8a.",
-    default = true,
+    default = false,
 ) {
     val keepArch by stringOption(
         key = "keepArch",

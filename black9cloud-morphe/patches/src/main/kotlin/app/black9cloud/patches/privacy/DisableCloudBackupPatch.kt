@@ -16,7 +16,7 @@ val disableCloudBackupPatch = patch(
     description =
         "Sets allowBackup to false and removes the backup agent, so the app data is not " +
             "uploaded to the cloud backup of the device.",
-    default = true,
+    default = false,
 ) {
     execute {
         document("AndroidManifest.xml").use { manifest ->

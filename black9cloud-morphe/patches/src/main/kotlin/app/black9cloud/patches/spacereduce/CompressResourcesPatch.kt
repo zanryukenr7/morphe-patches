@@ -17,7 +17,7 @@ val compressResourcesPatch = patch(
     description =
         "Losslessly reduces the size of the PNG images of the app by removing their metadata " +
             "chunks. The image data itself is not changed.",
-    default = true,
+    default = false,
 ) {
     execute {
         var strippedFiles = 0
