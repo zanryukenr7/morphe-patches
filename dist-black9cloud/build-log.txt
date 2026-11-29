@@ -58,9 +58,9 @@ Daemon will be stopped at the end of the build
 > Task :extensions:extension:processReleaseNavigationResources
 > Task :extensions:extension:javaPreCompileRelease
 > Task :extensions:extension:mergeReleaseArtProfile
-> Task :extensions:extension:checkReleaseAarMetadata
 > Task :extensions:extension:mapReleaseSourceSetPaths
 > Task :extensions:extension:parseReleaseLocalResources
+> Task :extensions:extension:checkReleaseAarMetadata
 > Task :extensions:extension:compileReleaseNavigationResources
 > Task :extensions:extension:mergeReleaseResources
 > Task :extensions:extension:generateReleaseRFile
@@ -72,11 +72,11 @@ Daemon will be stopped at the end of the build
 > Task :extensions:extension:processReleaseManifest
 > Task :extensions:extension:extractProguardFiles
 > Task :extensions:extension:processReleaseJavaRes NO-SOURCE
-> Task :extensions:extension:mergeReleaseStartupProfile
 > Task :extensions:extension:processReleaseManifestForPackage
-> Task :extensions:extension:mergeReleaseJavaResource
+> Task :extensions:extension:mergeReleaseStartupProfile
 > Task :extensions:extension:processReleaseResources
 > Task :extensions:extension:expandReleaseArtProfileWildcards
+> Task :extensions:extension:mergeReleaseJavaResource
 > Task :extensions:extension:mergeReleaseGeneratedProguardFiles
 > Task :extensions:extension:minifyReleaseWithR8
 > Task :extensions:extension:syncExtension
@@ -85,7 +85,7 @@ Daemon will be stopped at the end of the build
 > Task :patches:compileKotlin
 w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/privacy/TelemetryNeutralizerPatch.kt:52:29 Redundant call of conversion method.
 w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/util/B9CUtils.kt:203:22 Redundant call of conversion method.
-w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/util/B9CUtils.kt:277:79 Redundant call of conversion method.
+w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/util/B9CUtils.kt:288:79 Redundant call of conversion method.
 w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/util/CallRewriter.kt:142:47 Redundant call of conversion method.
 
 > Task :patches:compileJava NO-SOURCE
@@ -104,10 +104,10 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.9.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD SUCCESSFUL in 1m 20s
+BUILD SUCCESSFUL in 1m 2s
 33 actionable tasks: 33 executed
 Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.1/userguide/configuration_cache_enabling.html
 total 284
-drwxr-xr-x 2 runner runner   4096 Nov 29 19:06 .
-drwxr-xr-x 9 runner runner   4096 Nov 29 19:06 ..
--rw-r--r-- 1 runner runner 279585 Nov 29 19:06 patches-1.2.1.mpp
+drwxr-xr-x 2 runner runner   4096 Nov 29 19:22 .
+drwxr-xr-x 9 runner runner   4096 Nov 29 19:22 ..
+-rw-r--r-- 1 runner runner 279757 Nov 29 19:22 patches-1.2.2.mpp
