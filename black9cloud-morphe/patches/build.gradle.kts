@@ -12,6 +12,10 @@ plugins {
 
 group = "app.black9cloud"
 
+// The version of the bundle. Gradle properties of the root project are not inherited by this
+// project, so read it from gradle.properties, where the version of the bundle is declared.
+version = providers.gradleProperty("version").getOrElse("1.0.0")
+
 patches {
     about {
         name = "BLACK 9 CLOUD"

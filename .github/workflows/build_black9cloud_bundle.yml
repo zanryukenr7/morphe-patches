@@ -71,6 +71,7 @@ jobs:
         if: always()
         run: |
           mkdir -p ../dist-black9cloud
+          rm -f ../dist-black9cloud/*.mpp* ../dist-black9cloud/*.asc
           cp build.log ../dist-black9cloud/build-log.txt
           cp patches/build/libs/*.mpp* ../dist-black9cloud/ 2>/dev/null || echo "no .mpp was built"
           ls -la ../dist-black9cloud
