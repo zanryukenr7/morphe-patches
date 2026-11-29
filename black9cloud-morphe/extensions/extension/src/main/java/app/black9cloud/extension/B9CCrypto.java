@@ -108,6 +108,8 @@ public final class B9CCrypto {
     private static boolean shortcutPublished;
     private static boolean sweepStarted;
     private static int lockScreensStarted;
+    private static boolean lockScreenPending;
+    private static long lockScreenRequested;
 
     /** The application, its data directory and the policy, set when the app starts. */
     private static Context app;
@@ -229,8 +231,14 @@ public final class B9CCrypto {
      *                 password was entered, which is the case when the auto-lock closed the app.
      */
     static void showLockScreen(Context context, boolean relaunch) {
+        long now = System.currentTimeMillis();
         if (lockScreensStarted > 0) {
             // One password screen at a time.
+            return;
+        }
+        if (lockScreenPending && now - lockScreenRequested < 2_000L) {
+            // One is on its way already: the activity of the app may ask for it twice while it
+            // starts, and the screens must not stack up.
             return;
         }
 
@@ -241,6 +249,8 @@ public final class B9CCrypto {
 
         try {
             context.startActivity(intent);
+            lockScreenPending = true;
+            lockScreenRequested = now;
         } catch (Exception e) {
             // Starting the activity failed. The app keeps running locked.
         }
@@ -248,6 +258,7 @@ public final class B9CCrypto {
 
     /** The password screen counts its started instances, so the app does not stack them up. */
     static void lockScreenStarted() {
+        lockScreenPending = false;
         lockScreensStarted++;
     }
 
@@ -257,6 +268,7 @@ public final class B9CCrypto {
 
     static void lockScreenDestroyed() {
         lockScreensStarted = 0;
+        lockScreenPending = false;
     }
 
     /** @return True while the password of this app was entered in this process. */
