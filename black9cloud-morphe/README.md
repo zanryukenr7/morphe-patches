@@ -56,17 +56,22 @@ in expert mode, tick the patches you want for the app you are patching.
 |---|---|---|
 | Universal Proxy | Routes the traffic through an HTTP, HTTPS or SOCKS5 proxy | proxyEnabled, proxyType, proxyHost, proxyPort, failClosed |
 | Strip Debug Symbols (Beta) | Removes debug symbol files that ship with the native libraries | stripDebugSymbols |
-| Embedded Encrypted Storage (Beta) | Password screen before the app starts, transparent AES-256-GCM encryption of the app's preferences and internal files, encrypted `.b9c` backups with the app password or a separate one | cryptoEnabled, encryptPreferences, encryptAppFiles, launcherGate, addSettingsShortcut, addLauncherIcon, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
+| Embedded Encrypted Storage (Beta) | Password screen on top of the app (its icon and name stay untouched), transparent AES-256-GCM encryption of the app's preferences, its internal files and its Java file streams, encrypted `.b9c` backups, exports and shares, a dragon button for the menu | encryptPreferences, encryptAppFiles, encryptJavaStreams, rerouteExternalStorage, encryptMedia, overlayButton, addSettingsShortcut, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
 
 A username and password for the proxy are never stored in the app: they are entered at runtime.
 
 ## The encrypted storage patch
 
-With the patch enabled, the app asks for a password before any of its activities runs: the
-icon of the app opens a gate that shows the password screen, and starts the real launcher
-activity once the password is accepted. The key is derived from the password with
-PBKDF2-HMAC-SHA256, 600000 iterations, and is held in memory only while the app is unlocked.
-There is no backdoor: a lost password means lost data.
+Applying the patch is what turns the encryption on: there is no separate on/off option, and the
+app asks for its password every time it starts. The password screen shows *on top of* the app, so
+the icon, the name and the launcher entry of the app are exactly what they were. The key is
+derived from the password with PBKDF2-HMAC-SHA256, 600000 iterations, and is held in memory only
+while the app is unlocked. There is no backdoor: a lost password means lost data.
+
+Nothing throws while the app is locked. An app that reads its files before the password screen
+covers it gets empty content instead of an exception, and files it writes while locked are written
+as they are and encrypted as soon as the password is accepted, so the app cannot crash because of
+the encryption.
 
 ### Transparent encryption
 
@@ -78,6 +83,12 @@ extension without a change in the app's code:
 | `Context.getSharedPreferences(name, mode)` / `Activity.getPreferences(mode)` | Every value AES-256-GCM encrypted, marked with `b9c1` and its type, in the same preferences file |
 | `Context.openFileOutput(name, mode)` | The file as `B9CF` + 12 byte IV + AES-256-GCM ciphertext; appending keeps a file encrypted |
 | `Context.openFileInput(name)` | Decrypted on the fly; a file without the marker (written before the patch) is read as it is |
+| `new FileOutputStream(file)` / `FileWriter` / `PrintWriter` / `PrintStream` | The same file format; the app still gets the class it asked for |
+| `new FileInputStream(file)` / `FileReader` / `Scanner(file)` | Decrypted on the fly |
+| `Files.newOutputStream` / `Files.newInputStream` | The same, for the `java.nio.file` API |
+| `File.length()` | The length of the decrypted content, not of the file with its header and tag |
+| `BitmapFactory.decodeFile(path)` | Decrypted before decoding, so images an app stores still load |
+| `getExternalFilesDir` / `getExternalCacheDir` / `Environment.getExternalStorage…` | Rerouted into the private directory of the app, where the files are encrypted and no other app can read them |
 
 Only calls on a `Context` (or an `Activity` for `getPreferences`) with exactly those parameters
 are rewritten, so unrelated methods with the same name are left alone. Encrypted values and
@@ -85,23 +96,48 @@ files carry a marker, and unmarked ones are read as they are, which is what keep
 that had data before the patch.
 
 While the app is locked (before the password is entered, e.g. in a service or a provider),
-encrypted values are never overwritten: a write to an encrypted value is dropped, an encrypted
-file cannot be written, and new values are stored as they are. Activities of the app that were
-created while it was locked are recreated when the password is accepted.
+encrypted values are never overwritten: a write to an encrypted value is stored as it is, a write
+to an encrypted file goes to a throwaway file that is deleted when it is closed, and new values
+are stored as they are. Activities of the app that were created while it was locked are recreated
+when the password is accepted, and the files the app wrote in plain text meanwhile are encrypted
+then, once per app launch.
 
-### Backup and restore
+Media files (images, audio, video, PDF) are left as they are unless *Encrypt Media Files Too* is
+on, because players and viewers open them by path, which no hook sees.
 
-Long-press the icon of the app and choose **BLACK 9 CLOUD** (or use the optional home screen
-icon) for a screen with:
+### The menu: backup, export, share, lock
 
-* **Export encrypted backup (.b9c)**: a `B9C2` container (PBKDF2-HMAC-SHA256, 600000 iterations,
-  AES-256-GCM) over a ZIP with the preferences and files of the app *decrypted*, and the rest
-  of the data directory as it is. The backup password can be the password of the app or a
-  separate one.
+Long-press the icon of the app and choose **B9C menu**, or tap the dragon button, for a screen
+with:
+
+* **Encrypted backup (.b9c)**: written straight into
+  `Download/BLACK 9 CLOUD/<packageName>.b9c` — never `b9c.b9c` — without a file picker that could
+  rename it (the picker is only used on devices before Android 10). A `B9C2` container
+  (PBKDF2-HMAC-SHA256, 600000 iterations, AES-256-GCM) over a ZIP with the preferences and files
+  of the app *decrypted*, and the rest of the data directory as it is. The backup password can be
+  the password of the app or a separate one.
+* **Selective export**: the same encrypted archive with only the files that are picked.
+* **Share encrypted .b9c**: the archive handed to another app through the share sheet, protected
+  by its own password.
+* **Temporary plaintext share (5 min)**: one file decrypted into the cache and shared; the plain
+  copy is deleted after five minutes, whether the app still runs or not.
+* **Mass plaintext export**: everything decrypted into
+  `Download/BLACK 9 CLOUD/<packageName>-plaintext.zip`, only after the master password is entered
+  again.
 * **Restore from a .b9c backup**: the preferences are replaced through the encrypted preferences,
   files are rewritten encrypted, so nothing stays in plain text in the app. Because the archive
   holds the data decrypted, a backup can be restored after a reinstall or with a new app password.
-* **Lock this app now**.
+* **Hide / show dragon button**, and **Lock storage now**.
+
+### The dragon button
+
+A translucent 18dp dragon at the edge of the screen while the app is unlocked. Drag it anywhere and
+it snaps to the nearest edge when let go; it is half transparent and turns opaque while it is
+touched; a tap opens the menu, a double tap locks the app now. It remembers its place, and it can
+be hidden from the menu.
+
+On the first launch the app asks for the master password (twice, at least 6 characters), then
+for it on every launch. After the configured number of wrong attempts the app exits.
 
 ### Manual API
 
@@ -111,17 +147,18 @@ The extension `app.black9cloud.extension.B9CCrypto` also offers:
 |---|---|
 | `isUnlocked()` | Whether the password was entered in this process |
 | `encryptedPreferences(context, name)` | A `SharedPreferences` whose values are stored AES-256-GCM encrypted |
-| `openEncryptedOutputStream(file)` / `openEncryptedInputStream(file)` | File streams that encrypt and decrypt their content |
-| `B9CBackup.exportTo(context, out, password)` / `restoreFrom(context, in, password)` | The `.b9c` archive, as used by the settings screen |
+| `B9CBackup.exportTo(context, out, password)` / `restoreFrom(context, in, password)` | The `.b9c` archive, as used by the menu |
+| `B9CBackup.exportTo(context, out, password, only)` | The same archive with only the given files |
+| `B9CBackup.exportPlaintextZip(context, out)` | Everything decrypted, as a plain ZIP |
 
 ### What is not encrypted
 
 * **SQLite databases** the app opens itself. A Morphe extension is a DEX file, so a native
   database library such as SQLCipher cannot be merged into a patched app.
-* Files the app writes with `File`/`FileOutputStream` on `getFilesDir()`, on external storage
-  or in the cache, and files it shares with other apps (FileProvider) – only the two `Context`
-  file calls above are intercepted. If an app reads a file it wrote with `openFileOutput` through
-  a `File` path or shares it, turn *Encrypt App Files* off for that app.
+* Files a native library opens by path, and files the app hands to another app by path
+  (FileProvider, `Intent.EXTRA_STREAM` with a `file://` URI): no Java hook sees them. Turn
+  *Encrypt Java File Streams* off for an app that loses files that way.
+* SQLite databases, see above, and files the app keeps in its cache directory on purpose.
 * On a modern, unrooted device no other app can read the private directory of an app anyway:
   the encryption protects the data against root, ADB and backup extraction.
 
@@ -173,8 +210,12 @@ black9cloud-morphe/
     └── src/main/java/app/black9cloud/extension/
         ├── B9CIntroActivity.java  IntroLauncher.java
         ├── ProxyConfig.java
-        └── B9CCrypto.java  B9CCryptoActivity.java  B9CLauncherActivity.java
-            B9CSettingsActivity.java  B9CBackup.java  B9CProps.java
+        ├── B9CCrypto.java  B9CCryptoActivity.java  B9COverlay.java
+        ├── B9CSettingsActivity.java  B9CFilePickerActivity.java
+        ├── B9CBackup.java  B9CShare.java  B9CShareProvider.java
+        ├── B9CFileStreams.java  B9CFileOutputStream.java  B9CFileInputStream.java
+        └── B9CFileReader.java  B9CFileWriter.java  B9CPrintWriter.java
+            B9CPrintStream.java  B9CScanner.java  B9CProps.java
 ```
 
 ## License

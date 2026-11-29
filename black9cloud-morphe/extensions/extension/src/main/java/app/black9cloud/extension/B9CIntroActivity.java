@@ -54,14 +54,23 @@ public class B9CIntroActivity extends Activity {
 
         // The emblem drawable is copied into the app by the patch. If it is missing,
         // the text alone shows.
-        int emblemId = getResources().getIdentifier("b9c_emblem", "drawable", getPackageName());
+        int emblemId = 0;
+        try {
+            emblemId = getResources().getIdentifier("b9c_emblem", "drawable", getPackageName());
+        } catch (Exception ignored) {
+            // Without the emblem the text alone shows.
+        }
         if (emblemId != 0) {
-            ImageView emblem = new ImageView(this);
-            emblem.setImageResource(emblemId);
-            emblem.setAdjustViewBounds(true);
-            int size = (int) (180 * density);
-            emblem.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-            root.addView(emblem);
+            try {
+                ImageView emblem = new ImageView(this);
+                emblem.setImageResource(emblemId);
+                emblem.setAdjustViewBounds(true);
+                int size = (int) (180 * density);
+                emblem.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+                root.addView(emblem);
+            } catch (Exception ignored) {
+                // A broken emblem must not crash the intro.
+            }
         }
 
         TextView title = new TextView(this);

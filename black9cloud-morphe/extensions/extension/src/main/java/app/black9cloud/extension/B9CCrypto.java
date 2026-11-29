@@ -8,9 +8,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -29,6 +32,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -44,21 +48,29 @@ import javax.crypto.spec.SecretKeySpec;
 import android.util.Base64;
 
 /**
- * Per-app password protection and encryption at rest.
+ * Per-app encryption at rest: the preferences, and the files the app stores in its private
+ * directory, are AES-256-GCM encrypted without the app knowing.
  *
- * A patch routes the {@code Context.getSharedPreferences}, {@code Activity.getPreferences},
- * {@code Context.openFileOutput} and {@code Context.openFileInput} calls of the app through
- * this class, so the preferences and the files the app writes are stored AES-256-GCM encrypted
- * without the app knowing. Encrypted values and files carry a marker, so data written before
- * the patch, or while the app was locked, is still read correctly.
+ * The patch routes these calls of the app through this class:
+ * <ul>
+ *   <li>{@code Context.getSharedPreferences} and {@code Activity.getPreferences},</li>
+ *   <li>{@code Context.openFileOutput} and {@code Context.openFileInput},</li>
+ *   <li>the constructors of {@code FileOutputStream}, {@code FileInputStream}, {@code FileReader},
+ *       {@code FileWriter}, {@code PrintWriter}, {@code PrintStream} and {@code Scanner} that take
+ *       a file or a path, replaced by those of the classes of {@link B9CFileStreams},</li>
+ *   <li>{@code File.length}, {@code BitmapFactory.decodeFile} and the file methods of
+ *       {@code java.nio.file.Files},</li>
+ *   <li>the external storage directories of the app, which point into its private, encrypted
+ *       directory, so nothing it saves is visible to other apps.</li>
+ * </ul>
+ * Encrypted files carry a marker, so files written before the patch, or by code that opens files
+ * by path inside the framework, are still read correctly.
  *
- * The key is derived from the password with PBKDF2 and is held in memory only while the app
- * runs. There is no backdoor: without the password the encrypted data cannot be read.
- * Encrypted backups of the data of the app are made with {@link B9CBackup}.
- *
- * While the app is locked, encrypted data is never overwritten by the app: values that are
- * stored encrypted are not changed, files that are stored encrypted cannot be written, and
- * the app is asked for the password as soon as one of its activities starts.
+ * The key is derived from the password and is held in memory only while the app is unlocked.
+ * While the app is locked, nothing encrypted is ever destroyed and nothing throws: encrypted
+ * files read from the main thread are empty, files read from another thread wait for the password,
+ * and files written are written in plain text and encrypted once the app is unlocked.
+ * Encrypted backups are made with {@link B9CBackup}.
  */
 public final class B9CCrypto {
 
@@ -78,20 +90,36 @@ public final class B9CCrypto {
 
     private static final String SET_SEPARATOR = "\u0001";
 
-    /** Marks an encrypted file, so files written in plain text stay readable. */
+    /** Marks an encrypted file: the marker, the 12 byte IV, then the ciphertext with its tag. */
     private static final byte[] FILE_MARKER = {'B', '9', 'C', 'F'};
 
     private static final int GCM_IV_LENGTH = 12;
     private static final int GCM_TAG_BITS = 128;
+    private static final int GCM_TAG_LENGTH = 16;
+    private static final int FILE_HEADER_LENGTH = FILE_MARKER.length + GCM_IV_LENGTH;
     private static final int KEY_BITS = 256;
     private static final int ITERATIONS = 600000;
 
     private static volatile byte[] masterKey;
+    private static final Object unlockMonitor = new Object();
     private static int startedActivities;
     private static long lastBackgroundTime;
     private static boolean callbacksRegistered;
     private static boolean shortcutPublished;
+    private static boolean sweepStarted;
     private static int lockScreensStarted;
+
+    /** The application, its data directory and the policy, set when the app starts. */
+    private static Context app;
+    private static File dataDirectory;
+    private static String dataDirectoryPath;
+    private static boolean encryptMedia;
+
+    /** Files with these names are stored as they are, because players and viewers open them by path. */
+    private static final Set<String> MEDIA_EXTENSIONS = new HashSet<>(Arrays.asList(
+            "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac",
+            "mp4", "m4v", "mkv", "webm", "avi", "mov", "3gp", "3g2", "ts", "mpg", "mpeg",
+            "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "pdf"));
 
     /** Activities of the app that were created while it was locked, to recreate on unlock. */
     private static final List<WeakReference<Activity>> createdWhileLocked = new ArrayList<>();
@@ -105,46 +133,49 @@ public final class B9CCrypto {
     // region App start
 
     /**
-     * Called by the patched app at the start of {@code Application.onCreate()}.
-     *
-     * Installs the auto-lock that locks the app again when it stays in the background for the
-     * configured time, and the long-press shortcut to the backup settings. The password screen
-     * itself is shown by {@link B9CLauncherActivity} when the app is started from its icon, and
-     * by {@link AutoLockCallbacks} when an activity of the app starts any other way.
+     * Called by the patched app at the start of {@code Application.onCreate()}. Never throws,
+     * because the app must start even if everything here fails.
      */
     public static void gate(Context context) {
-        Properties properties = B9CProps.read(context, "b9c_crypto.properties");
-        if (properties == null || !B9CProps.bool(properties, "enabled", true)) {
-            return;
-        }
+        try {
+            Properties properties = B9CProps.read(context, "b9c_crypto.properties");
+            if (properties == null) {
+                return;
+            }
 
-        if (!callbacksRegistered && context instanceof Application) {
-            callbacksRegistered = true;
-            ((Application) context).registerActivityLifecycleCallbacks(new AutoLockCallbacks(
-                    B9CProps.bool(properties, "autoLock", false),
-                    B9CProps.integer(properties, "autoLockMinutes", 5)));
-        }
+            Context application = context instanceof Application ? context : context.getApplicationContext();
+            if (application == null) {
+                application = context;
+            }
 
-        if (B9CProps.bool(properties, "shortcut", false)) {
-            publishSettingsShortcut(context);
+            File files = application.getFilesDir();
+            dataDirectory = files == null ? null : files.getParentFile();
+            dataDirectoryPath = dataDirectory == null ? null : canonical(dataDirectory);
+            encryptMedia = B9CProps.bool(properties, "encryptMedia", false);
+            if (app == null) {
+                app = application;
+            }
+            B9COverlay.configure(B9CProps.bool(properties, "overlay", true));
+
+            if (!callbacksRegistered && application instanceof Application) {
+                callbacksRegistered = true;
+                ((Application) application).registerActivityLifecycleCallbacks(new LifecycleCallbacks(
+                        B9CProps.bool(properties, "autoLock", false),
+                        B9CProps.integer(properties, "autoLockMinutes", 5),
+                        B9CProps.bool(properties, "shortcut", false)));
+            }
+        } catch (Throwable ignored) {
+            // Never crash the app for the encryption.
         }
     }
 
-    /**
-     * @return The launcher activity of the app the patch recorded, or null if the app has none.
-     */
-    static String launcherClass(Context context) {
-        Properties properties = B9CProps.read(context, "b9c_crypto.properties");
-        if (properties == null) {
-            return null;
-        }
-
-        String value = properties.getProperty("launcher");
-        return value == null || value.trim().isEmpty() ? null : value.trim();
+    /** @return True if the patch installed the encryption in this app. */
+    public static boolean isInstalled() {
+        return app != null;
     }
 
     /**
-     * Adds a long-press shortcut to the icon of the app that opens {@link B9CSettingsActivity}.
+     * Adds a long-press shortcut to the icon of the app that opens the BLACK 9 CLOUD menu.
      * Nothing happens on launchers that do not support shortcuts.
      */
     private static void publishSettingsShortcut(Context context) {
@@ -152,20 +183,22 @@ public final class B9CCrypto {
             return;
         }
 
-        Context app = applicationContext(context);
+        Context application = app != null ? app : applicationContext(context);
         try {
-            ShortcutManager manager = app.getSystemService(ShortcutManager.class);
+            ShortcutManager manager = application.getSystemService(ShortcutManager.class);
             if (manager == null) {
                 return;
             }
 
-            Intent intent = new Intent(app, B9CSettingsActivity.class);
+            Intent intent = new Intent(application, B9CSettingsActivity.class);
             intent.setAction(Intent.ACTION_MAIN);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
-            ShortcutInfo shortcut = new ShortcutInfo.Builder(app, "b9c_settings")
-                    .setShortLabel("BLACK 9 CLOUD")
-                    .setLongLabel("BLACK 9 CLOUD: encrypted backup")
-                    .setIcon(Icon.createWithResource(app, android.R.drawable.ic_secure))
+            int icon = resourceId(application, "b9c_dragon", android.R.drawable.ic_secure);
+            ShortcutInfo shortcut = new ShortcutInfo.Builder(application, "b9c_menu")
+                    .setShortLabel("B9C menu")
+                    .setLongLabel("BLACK 9 CLOUD: backup, export, lock")
+                    .setIcon(Icon.createWithResource(application, icon))
                     .setIntent(intent)
                     .build();
 
@@ -175,15 +208,25 @@ public final class B9CCrypto {
                 shortcutPublished = true;
             }
         } catch (Exception ignored) {
-            // A launcher without shortcut support. The settings stay reachable through the app.
+            // A launcher without shortcut support. The menu stays reachable through the dragon button.
+        }
+    }
+
+    /** @return The resource of the app with that name, or [fallback] if the app has none. */
+    static int resourceId(Context context, String name, int fallback) {
+        try {
+            int id = context.getResources().getIdentifier(name, "drawable", context.getPackageName());
+            return id == 0 ? fallback : id;
+        } catch (Exception ignored) {
+            return fallback;
         }
     }
 
     /**
-     * Shows the password screen on top of the app.
+     * Shows the password screen on top of the app, from inside the app.
      *
      * @param relaunch Whether the launcher activity of the app is to be started after the
-     *                 password was entered, which is the case when the lock closed the app.
+     *                 password was entered, which is the case when the auto-lock closed the app.
      */
     static void showLockScreen(Context context, boolean relaunch) {
         if (lockScreensStarted > 0) {
@@ -203,9 +246,7 @@ public final class B9CCrypto {
         }
     }
 
-    /**
-     * The password screen counts its started instances, so the app does not stack them up.
-     */
+    /** The password screen counts its started instances, so the app does not stack them up. */
     static void lockScreenStarted() {
         lockScreensStarted++;
     }
@@ -218,28 +259,40 @@ public final class B9CCrypto {
         lockScreensStarted = 0;
     }
 
-    /**
-     * @return True while the password of this app was entered in this process.
-     */
+    /** @return True while the password of this app was entered in this process. */
     public static boolean isUnlocked() {
         return masterKey != null;
     }
 
     static void unlock(byte[] key) {
-        masterKey = key;
+        synchronized (unlockMonitor) {
+            masterKey = key;
+            unlockMonitor.notifyAll();
+        }
     }
 
-    static void lock() {
-        byte[] key = masterKey;
-        if (key != null) {
-            Arrays.fill(key, (byte) 0);
+    /** Drops the key. Everything that is stored encrypted is unreadable until the next unlock. */
+    public static void lock() {
+        synchronized (unlockMonitor) {
+            byte[] key = masterKey;
+            if (key != null) {
+                Arrays.fill(key, (byte) 0);
+            }
+            masterKey = null;
         }
-        masterKey = null;
+        B9COverlay.dismissMenu();
+    }
+
+    /** Locks the app and asks for the password again, from the menu of the dragon button. */
+    public static void lockNow(Context context) {
+        lock();
+        showLockScreen(context, false);
     }
 
     /**
      * Called by the password screen after the password was accepted. Activities of the app that
-     * were created while it was locked are recreated, so they load the decrypted data.
+     * were created while it was locked are recreated, so they load the decrypted data, and the
+     * files the app stored in plain text while it was locked are encrypted.
      */
     static void onUnlocked(Context context, boolean relaunch) {
         List<Activity> stale = new ArrayList<>();
@@ -264,39 +317,89 @@ public final class B9CCrypto {
         if (relaunch && stale.isEmpty()) {
             startLauncher(context);
         }
+
+        IntroLauncher.showDeferred(context);
+        startSweep();
     }
 
-    /**
-     * Starts the launcher activity of the app, as the launcher of the device would.
-     */
+    /** Starts the launcher activity of the app, as the launcher of the device would. */
     static void startLauncher(Context context) {
-        String target = launcherClass(context);
-        Intent intent;
-        if (target != null) {
-            intent = new Intent();
-            intent.setClassName(context, target);
-            intent.setAction(Intent.ACTION_MAIN);
-            intent.addCategory(Intent.CATEGORY_LAUNCHER);
-        } else {
-            // Without the gate, the launcher activity still carries the launcher intent filter.
-            intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+        try {
+            Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
             if (intent == null) {
                 return;
             }
-        }
-
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-
-        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
         } catch (Exception ignored) {
             // The app has no such activity anymore.
         }
     }
 
+    /**
+     * Encrypts, once per process, the files the app stored in plain text below its files
+     * directory: those it wrote before the patch, and those it wrote while it was locked.
+     */
+    private static void startSweep() {
+        if (sweepStarted || app == null) {
+            return;
+        }
+        sweepStarted = true;
+        Thread thread = new Thread(B9CCrypto::sweepPlainFiles, "b9c-sweep");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void sweepPlainFiles() {
+        File files = app.getFilesDir();
+        if (files == null || masterKey == null) {
+            return;
+        }
+        sweep(files, 0);
+    }
+
+    private static void sweep(File directory, int depth) {
+        if (depth > 8 || masterKey == null) {
+            return;
+        }
+        File[] entries = directory.listFiles();
+        if (entries == null) {
+            return;
+        }
+        for (File file : entries) {
+            if (file.isDirectory()) {
+                sweep(file, depth + 1);
+                continue;
+            }
+            long length = file.length();
+            if (!file.isFile() || length == 0 || length > 64L * 1024 * 1024) {
+                continue;
+            }
+            if (isEncryptedFile(file) || !shouldEncrypt(file)) {
+                continue;
+            }
+            File temporary = new File(file.getParentFile(), file.getName() + ".b9c-tmp");
+            try {
+                byte[] plain;
+                try (InputStream in = new FileInputStream(file)) {
+                    plain = readAll(in);
+                }
+                try (OutputStream out = encryptedFileOutputStream(temporary, false)) {
+                    out.write(plain);
+                }
+                if (!temporary.renameTo(file)) {
+                    temporary.delete();
+                }
+            } catch (Exception ignored) {
+                temporary.delete();
+            }
+        }
+    }
+
     // endregion
 
     // region Preferences
+
 
     /**
      * Replaces {@code Context.getSharedPreferences(String, int)} in the code of the app.
@@ -332,7 +435,9 @@ public final class B9CCrypto {
         return wrap(context, name, mode);
     }
 
+
     // endregion
+
 
     // region Files
 
@@ -340,10 +445,9 @@ public final class B9CCrypto {
      * Replaces {@code Context.openFileOutput(String, int)} in the code of the app.
      *
      * While the app is unlocked the file is stored encrypted: the marker, the 12 byte IV, then
-     * the ciphertext. Appending to an encrypted file keeps it encrypted.
-     *
-     * @throws FileNotFoundException If the app is locked and the file is stored encrypted,
-     *                              because writing it now would destroy its content.
+     * the ciphertext. Appending to a file keeps its content and stores all of it encrypted.
+     * While the app is locked, a file that is stored encrypted is not touched, so nothing that
+     * was encrypted is lost, and other files are written as they are.
      */
     public static FileOutputStream openFileOutput(Context context, String name, int mode) throws IOException {
         File file = new File(filesDirectory(context), name);
@@ -353,27 +457,45 @@ public final class B9CCrypto {
             throw new IOException("The directory of " + name + " cannot be created");
         }
 
-        byte[] key = masterKey;
         boolean append = (mode & Context.MODE_APPEND) != 0;
-        boolean existing = file.isFile() && file.length() > 0;
-
-        if (key == null) {
-            if (existing && isEncryptedFile(file)) {
-                throw new FileNotFoundException(name + " is locked until the password is entered");
-            }
-
-            // Locked: write as it is, so the app keeps working.
+        if (!shouldEncrypt(file)) {
             return new FileOutputStream(file, append);
         }
 
-        if (append && existing && !isEncryptedFile(file)) {
-            // Appending to a file written in plain text cannot make it encrypted.
-            return new FileOutputStream(file, true);
+        boolean existing = file.isFile() && file.length() > 0;
+        if (masterKey == null) {
+            if (existing && isEncryptedFile(file)) {
+                return new DiscardFileOutputStream(discardFile());
+            }
+            // Locked: write as it is, so the app keeps working. Encrypted once the app is unlocked.
+            return new FileOutputStream(file, append);
+        }
+
+        return encryptedFileOutputStream(file, append && existing);
+    }
+
+    /**
+     * Opens a file of the private directory of the app for writing, as a {@code FileOutputStream},
+     * so that everything written to it is stored encrypted: the marker, the 12 byte IV, then the
+     * ciphertext.
+     *
+     * @param keepContent Whether the content of the file, decrypted if it is encrypted, is written
+     *                    first, which is what appending to a file means for an encrypted file.
+     */
+    static FileOutputStream encryptedFileOutputStream(File file, boolean keepContent) throws IOException {
+        byte[] key = masterKey;
+        if (key == null) {
+            throw new IOException("The app is locked, so files cannot be encrypted");
         }
 
         byte[] previous = null;
-        if (append && existing) {
+        if (keepContent && file.isFile() && file.length() > 0) {
             previous = readAll(openFileStream(file));
+        }
+
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("The directory of " + file + " cannot be created");
         }
 
         try {
@@ -383,8 +505,7 @@ public final class B9CCrypto {
             out.write(iv);
 
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
 
             try {
                 CryptoFileOutputStream encrypted = new CryptoFileOutputStream(out, cipher);
@@ -407,10 +528,10 @@ public final class B9CCrypto {
      * Replaces {@code Context.openFileInput(String)} in the code of the app.
      *
      * A file with the marker of this class is decrypted, any other file is read as it is, so
-     * files written before the patch still work.
+     * files written before the patch still work. While the app is locked, an encrypted file read
+     * by the main thread is empty and one read by another thread waits for the password.
      *
-     * @throws FileNotFoundException If the file does not exist, or is stored encrypted while
-     *                              the app is locked.
+     * @throws FileNotFoundException If the file does not exist.
      */
     public static FileInputStream openFileInput(Context context, String name) throws IOException {
         File file = new File(filesDirectory(context), name);
@@ -422,55 +543,37 @@ public final class B9CCrypto {
     }
 
     /**
-     * Opens a file of the app for reading, decrypting it if it carries the marker.
+     * Opens a file for reading, decrypting it if it carries the marker. A file without the marker
+     * is read as it is.
      *
-     * @throws FileNotFoundException If the file is stored encrypted while the app is locked.
+     * @throws IOException If the file is stored encrypted and damaged.
      */
     static FileInputStream openFileStream(File file) throws IOException {
-        byte[] key = masterKey;
-        if (key == null) {
-            if (file.isFile() && isEncryptedFile(file)) {
-                throw new FileNotFoundException(file.getName() + " is locked until the password is entered");
-            }
+        if (!isEncryptedFile(file)) {
             return new FileInputStream(file);
         }
 
-        FileInputStream in = new FileInputStream(file);
-        byte[] marker = new byte[FILE_MARKER.length];
-        int offset = 0;
-        while (offset < marker.length) {
-            int read = in.read(marker, offset, marker.length - offset);
-            if (read < 0) {
-                break;
-            }
-            offset += read;
+        byte[] key = awaitUsableKey();
+        if (key == null) {
+            return new FileInputStream(emptyFile());
         }
 
-        if (offset != marker.length || !Arrays.equals(marker, FILE_MARKER)) {
-            // Not written by this class: hand the stream over as it is.
-            return in;
+        FileInputStream in = new FileInputStream(file);
+        byte[] header = new byte[FILE_HEADER_LENGTH];
+        if (!readFully(in, header) || !Arrays.equals(FILE_MARKER, Arrays.copyOf(header, FILE_MARKER.length))) {
+            closeQuietly(in);
+            throw new IOException(file.getName() + " is damaged");
         }
+        byte[] iv = Arrays.copyOfRange(header, FILE_MARKER.length, FILE_HEADER_LENGTH);
 
         try {
-            byte[] iv = new byte[GCM_IV_LENGTH];
-            offset = 0;
-            while (offset < iv.length) {
-                int read = in.read(iv, offset, iv.length - offset);
-                if (read < 0) {
-                    in.close();
-                    throw new IOException(file.getName() + " is damaged");
-                }
-                offset += read;
-            }
-
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(GCM_TAG_BITS, iv));
-
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
             return new CryptoFileInputStream(in, cipher);
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
+            closeQuietly(in);
             throw new IOException("The file cannot be decrypted on this device", e);
         }
     }
@@ -483,20 +586,177 @@ public final class B9CCrypto {
         try {
             in = new FileInputStream(file);
             byte[] marker = new byte[FILE_MARKER.length];
-            int offset = 0;
-            while (offset < marker.length) {
-                int read = in.read(marker, offset, marker.length - offset);
-                if (read < 0) {
-                    break;
-                }
-                offset += read;
-            }
-            return offset == marker.length && Arrays.equals(marker, FILE_MARKER);
+            return readFully(in, marker) && Arrays.equals(marker, FILE_MARKER);
         } catch (IOException e) {
             return false;
         } finally {
             closeQuietly(in);
         }
+    }
+
+    /**
+     * Replaces {@code File.length()} in the code of the app, so the app sees the length of the
+     * content of an encrypted file, not the length of the file with its header and tag.
+     */
+    public static long fileLength(File file) {
+        long length = file.length();
+        if (length <= FILE_HEADER_LENGTH || !isEncryptedFile(file)) {
+            return length;
+        }
+        return Math.max(0, length - FILE_HEADER_LENGTH - GCM_TAG_LENGTH);
+    }
+
+    /**
+     * Replaces {@code BitmapFactory.decodeFile} in the code of the app, so images the app stores
+     * encrypted load.
+     */
+    public static Bitmap decodeFile(String path) {
+        return decodeFile(path, null);
+    }
+
+    /** See {@link #decodeFile(String)}. */
+    public static Bitmap decodeFile(String path, BitmapFactory.Options options) {
+        File file = new File(path);
+        if (!isEncryptedFile(file)) {
+            return BitmapFactory.decodeFile(path, options);
+        }
+        try (InputStream in = openFileStream(file)) {
+            return BitmapFactory.decodeStream(in, null, options);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * @return Whether a file is stored encrypted: it is below the data directory of the app, is
+     *         not a file of this class, and is not media, unless media is to be encrypted too.
+     */
+    static boolean shouldEncrypt(File file) {
+        if (dataDirectoryPath == null) {
+            return false;
+        }
+        String path = canonical(file);
+        if (!path.startsWith(dataDirectoryPath + "/")) {
+            return false;
+        }
+        if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")) {
+            return false;
+        }
+        String name = file.getName();
+        if (name.startsWith("b9c-") || name.endsWith(".b9c-tmp")) {
+            return false;
+        }
+        // Media is left as it is, because players and viewers open it by path, which no hook sees.
+        return encryptMedia || !isMediaName(name);
+    }
+
+    static boolean isMediaName(String name) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) {
+            return false;
+        }
+        return MEDIA_EXTENSIONS.contains(name.substring(dot + 1).toLowerCase(Locale.US));
+    }
+
+    /**
+     * Replaces {@code Context.getExternalFilesDir(String)}: the directory is inside the private
+     * directory of the app, where the files are encrypted, instead of on the shared storage
+     * that other apps and file managers read.
+     */
+    public static File externalFilesDir(Context context, String type) {
+        return externalDirectory(context, false, type);
+    }
+
+    /** See {@link #externalFilesDir(Context, String)}. */
+    public static File[] externalFilesDirs(Context context, String type) {
+        File directory = externalFilesDir(context, type);
+        return directory == null ? new File[0] : new File[] {directory};
+    }
+
+    /** Replaces {@code Context.getExternalCacheDir()}, see {@link #externalFilesDir(Context, String)}. */
+    public static File externalCacheDir(Context context) {
+        return externalDirectory(context, true, null);
+    }
+
+    /** See {@link #externalCacheDir(Context)}. */
+    public static File[] externalCacheDirs(Context context) {
+        File directory = externalCacheDir(context);
+        return directory == null ? new File[0] : new File[] {directory};
+    }
+
+    /** Replaces {@code Environment.getExternalStorageDirectory()}, see {@link #externalFilesDir(Context, String)}. */
+    public static File externalStorageDirectory() {
+        return externalDirectory(null, false, "shared");
+    }
+
+    /** Replaces {@code Environment.getExternalStoragePublicDirectory(String)}, see {@link #externalFilesDir(Context, String)}. */
+    public static File externalStoragePublicDirectory(String type) {
+        return externalDirectory(null, false, type);
+    }
+
+    private static File externalDirectory(Context context, boolean cache, String type) {
+        Context application = context == null ? app : applicationContext(context);
+        if (application == null) {
+            return null;
+        }
+        File root = cache ? application.getCacheDir() : application.getFilesDir();
+        if (root == null) {
+            return null;
+        }
+        File directory = new File(new File(root, cache ? "b9c-external-cache" : "b9c-external"), type == null ? "" : type);
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+            return null;
+        }
+        return directory;
+    }
+
+    /**
+     * @return The key, after waiting for the password when called from another thread than the
+     *         main thread, or null when the app is locked and the password was not entered.
+     */
+    private static byte[] awaitUsableKey() {
+        byte[] key = masterKey;
+        if (key != null) {
+            return key;
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return null;
+        }
+        synchronized (unlockMonitor) {
+            long deadline = System.currentTimeMillis() + 120_000L;
+            while (masterKey == null) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    break;
+                }
+                try {
+                    unlockMonitor.wait(remaining);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+            return masterKey;
+        }
+    }
+
+    private static File emptyFile() throws IOException {
+        File file = new File(cacheDirectory(), "b9c-empty");
+        if (!file.exists() && !file.createNewFile()) {
+            throw new IOException("The empty placeholder file cannot be created");
+        }
+        return file;
+    }
+
+    private static File discardFile() throws IOException {
+        return File.createTempFile("b9c-discard-", ".tmp", cacheDirectory());
+    }
+
+    private static File cacheDirectory() throws IOException {
+        File directory = app == null ? null : app.getCacheDir();
+        if (directory == null) {
+            throw new IOException("The cache directory of the app cannot be found");
+        }
+        return directory;
     }
 
     private static File filesDirectory(Context context) throws IOException {
@@ -507,9 +767,33 @@ public final class B9CCrypto {
         return directory;
     }
 
+    /**
+     * Writes everything to a temporary file that is deleted when the stream is closed, so the
+     * app believes it wrote a file while nothing that is stored encrypted is touched.
+     */
+    static final class DiscardFileOutputStream extends FileOutputStream {
+
+        private final File file;
+
+        DiscardFileOutputStream(File file) throws IOException {
+            super(file);
+            this.file = file;
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                super.close();
+            } finally {
+                file.delete();
+            }
+        }
+    }
+
     // endregion
 
     // region Manual API
+
 
     /**
      * Preferences whose values are stored AES-256-GCM encrypted. Values written while the app
@@ -519,241 +803,11 @@ public final class B9CCrypto {
         return wrap(context, name, Context.MODE_PRIVATE);
     }
 
-    /**
-     * Opens a file for writing, so everything written to it is stored encrypted with the key of
-     * this app. The stream starts with the 12 byte GCM IV, then the ciphertext.
-     *
-     * @throws IOException If the app is locked, because without the password the key that
-     *                     encrypts the file does not exist.
-     */
-    public static OutputStream openEncryptedOutputStream(File file) throws IOException {
-        byte[] key = requireKey();
-
-        try {
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw new IOException("The directory of " + file + " cannot be created");
-            }
-
-            OutputStream out = new FileOutputStream(file);
-            byte[] iv = randomBytes(GCM_IV_LENGTH);
-            out.write(iv);
-
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(GCM_TAG_BITS, iv));
-
-            return new CipherOutputStream(out, cipher);
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("The file cannot be encrypted on this device", e);
-        }
-    }
-
-    /**
-     * Opens a file that was written with {@link #openEncryptedOutputStream(File)} for reading.
-     *
-     * @throws IOException If the app is locked, the file was not written by this method, or the
-     *                     password it was written with is not the password of this app.
-     */
-    public static InputStream openEncryptedInputStream(File file) throws IOException {
-        byte[] key = requireKey();
-
-        try {
-            InputStream in = new FileInputStream(file);
-            byte[] iv = new byte[GCM_IV_LENGTH];
-
-            int offset = 0;
-            while (offset < iv.length) {
-                int read = in.read(iv, offset, iv.length - offset);
-                if (read < 0) {
-                    closeQuietly(in);
-                    throw new IOException(file + " is not an encrypted file");
-                }
-                offset += read;
-            }
-
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(GCM_TAG_BITS, iv));
-
-            return new CipherInputStream(in, cipher);
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("The file cannot be decrypted on this device", e);
-        }
-    }
-
-    private static byte[] requireKey() throws IOException {
-        byte[] key = masterKey;
-        if (key == null) {
-            throw new IOException("The app is locked, so the data cannot be encrypted or read");
-        }
-        return key;
-    }
-
-    // endregion
-
-    // region Primitives
-
-    static byte[] deriveKey(char[] password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, KEY_BITS);
-        try {
-            try {
-                return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                        .generateSecret(spec).getEncoded();
-            } catch (Exception e) {
-                return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-                        .generateSecret(spec).getEncoded();
-            }
-        } finally {
-            spec.clearPassword();
-        }
-    }
-
-    static byte[] deriveOrNull(char[] password, byte[] salt) {
-        try {
-            return deriveKey(password, salt);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    static byte[] sha256OrNull(byte[] data) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    static byte[] randomBytes(int length) {
-        byte[] bytes = new byte[length];
-        new SecureRandom().nextBytes(bytes);
-        return bytes;
-    }
-
-    static String encode(byte[] bytes) {
-        return Base64.encodeToString(bytes, Base64.NO_WRAP);
-    }
-
-    static byte[] decode(String value) {
-        return Base64.decode(value, Base64.NO_WRAP);
-    }
-
-    static byte[] encrypt(byte[] key, byte[] plain) throws Exception {
-        byte[] iv = randomBytes(GCM_IV_LENGTH);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
-                new GCMParameterSpec(GCM_TAG_BITS, iv));
-        byte[] encrypted = cipher.doFinal(plain);
-
-        byte[] out = new byte[iv.length + encrypted.length];
-        System.arraycopy(iv, 0, out, 0, iv.length);
-        System.arraycopy(encrypted, 0, out, iv.length, encrypted.length);
-        return out;
-    }
-
-    static byte[] decrypt(byte[] key, byte[] data) throws Exception {
-        if (data.length <= GCM_IV_LENGTH) {
-            throw new IOException("The encrypted value is damaged");
-        }
-
-        byte[] iv = Arrays.copyOfRange(data, 0, GCM_IV_LENGTH);
-        byte[] encrypted = Arrays.copyOfRange(data, GCM_IV_LENGTH, data.length);
-
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
-                new GCMParameterSpec(GCM_TAG_BITS, iv));
-        return cipher.doFinal(encrypted);
-    }
-
-    /**
-     * The password state of the app: the salt of the key derivation and a hash of the derived
-     * key, so the password can be checked without storing the key. It is stored unencrypted on
-     * purpose, because the key to decrypt it with does not exist yet when it is read.
-     */
-    static SharedPreferences state(Context context) {
-        return baseContext(applicationContext(context))
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-    }
-
-    private static Context applicationContext(Context context) {
-        Context app = context.getApplicationContext();
-        return app != null ? app : context;
-    }
-
-    /**
-     * The context the app is attached to, without the wrappers of the app around it, so that a
-     * wrapper of the app that overrides a method does not lead back to this class.
-     */
-    private static Context baseContext(Context context) {
-        if (context instanceof ContextWrapper) {
-            Context base = ((ContextWrapper) context).getBaseContext();
-            if (base != null) {
-                return base;
-            }
-        }
-        return context;
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        try {
-            byte[] buffer = new byte[64 * 1024];
-            int total = 0;
-            byte[] data = new byte[0];
-            int read;
-            while ((read = in.read(buffer)) > 0) {
-                if (total + read > data.length) {
-                    byte[] larger = new byte[Math.max(data.length * 2, total + read)];
-                    System.arraycopy(data, 0, larger, 0, total);
-                    data = larger;
-                }
-                System.arraycopy(buffer, 0, data, total, read);
-                total += read;
-            }
-            return total == data.length ? data : Arrays.copyOf(data, total);
-        } finally {
-            closeQuietly(in);
-        }
-    }
-
-    static void closeQuietly(InputStream in) {
-        if (in != null) {
-            try {
-                in.close();
-            } catch (IOException ignored) {
-                // Nothing to do about it.
-            }
-        }
-    }
-
-    static void closeQuietly(OutputStream out) {
-        if (out != null) {
-            try {
-                out.close();
-            } catch (IOException ignored) {
-                // Nothing to do about it.
-            }
-        }
-    }
-
-    /**
-     * @return True if the activity is not part of the app but of this extension.
-     */
-    static boolean isExtensionActivity(Activity activity) {
-        Class<?> type = activity.getClass();
-        return type == B9CCryptoActivity.class
-                || type == B9CSettingsActivity.class
-                || type == B9CLauncherActivity.class
-                || type == B9CIntroActivity.class;
-    }
 
     // endregion
 
     // region Encrypted values
+
 
     /**
      * @return The value marked and encrypted, or null if the app is locked or the device cannot
@@ -875,9 +929,11 @@ public final class B9CCrypto {
         return joined.toString();
     }
 
+
     // endregion
 
     // region Encrypted preferences
+
 
     /**
      * Stores every value encrypted, and reads values that are not marked as encrypted as they
@@ -1102,9 +1158,11 @@ public final class B9CCrypto {
         }
     }
 
+
     // endregion
 
     // region Encrypted file streams
+
 
     /**
      * A FileOutputStream whose content is encrypted, and which is a FileOutputStream so that
@@ -1209,22 +1267,199 @@ public final class B9CCrypto {
         }
     }
 
+
     // endregion
 
-    // region Auto-lock
+
+    // region Primitives
+
+    static byte[] deriveKey(char[] password, byte[] salt) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password, salt, ITERATIONS, KEY_BITS);
+        try {
+            try {
+                return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                        .generateSecret(spec).getEncoded();
+            } catch (Exception e) {
+                return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
+                        .generateSecret(spec).getEncoded();
+            }
+        } finally {
+            spec.clearPassword();
+        }
+    }
+
+    static byte[] deriveOrNull(char[] password, byte[] salt) {
+        try {
+            return deriveKey(password, salt);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static byte[] sha256OrNull(byte[] data) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(data);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static byte[] randomBytes(int length) {
+        byte[] bytes = new byte[length];
+        new SecureRandom().nextBytes(bytes);
+        return bytes;
+    }
+
+    static String encode(byte[] bytes) {
+        return Base64.encodeToString(bytes, Base64.NO_WRAP);
+    }
+
+    static byte[] decode(String value) {
+        return Base64.decode(value, Base64.NO_WRAP);
+    }
+
+    static byte[] encrypt(byte[] key, byte[] plain) throws Exception {
+        byte[] iv = randomBytes(GCM_IV_LENGTH);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
+        byte[] encrypted = cipher.doFinal(plain);
+
+        byte[] out = new byte[iv.length + encrypted.length];
+        System.arraycopy(iv, 0, out, 0, iv.length);
+        System.arraycopy(encrypted, 0, out, iv.length, encrypted.length);
+        return out;
+    }
+
+    static byte[] decrypt(byte[] key, byte[] data) throws Exception {
+        if (data.length <= GCM_IV_LENGTH) {
+            throw new IOException("The encrypted value is damaged");
+        }
+
+        byte[] iv = Arrays.copyOfRange(data, 0, GCM_IV_LENGTH);
+        byte[] encrypted = Arrays.copyOfRange(data, GCM_IV_LENGTH, data.length);
+
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));
+        return cipher.doFinal(encrypted);
+    }
+
+    // endregion
+
+    // region Helpers
+
+    static SharedPreferences state(Context context) {
+        return baseContext(applicationContext(context))
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static Context applicationContext(Context context) {
+        Context appContext = context.getApplicationContext();
+        return appContext != null ? appContext : context;
+    }
+
+    /**
+     * The context the app is attached to, without the wrappers of the app around it, so that a
+     * wrapper of the app that overrides a method does not lead back to this class.
+     */
+    private static Context baseContext(Context context) {
+        if (context instanceof ContextWrapper) {
+            Context base = ((ContextWrapper) context).getBaseContext();
+            if (base != null) {
+                return base;
+            }
+        }
+        return context;
+    }
+
+    /** @return The path as the system sees it, with symbolic links resolved, so prefixes match. */
+    private static String canonical(File file) {
+        try {
+            return file.getCanonicalPath();
+        } catch (IOException e) {
+            return file.getAbsolutePath();
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        try {
+            byte[] buffer = new byte[64 * 1024];
+            byte[] data = new byte[0];
+            int total = 0;
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                if (read == 0) {
+                    continue;
+                }
+                data = Arrays.copyOf(data, total + read);
+                System.arraycopy(buffer, 0, data, total, read);
+                total += read;
+            }
+            return data;
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    private static boolean readFully(InputStream in, byte[] bytes) throws IOException {
+        int offset = 0;
+        while (offset < bytes.length) {
+            int read = in.read(bytes, offset, bytes.length - offset);
+            if (read < 0) {
+                return false;
+            }
+            offset += read;
+        }
+        return true;
+    }
+
+    static void closeQuietly(InputStream in) {
+        if (in != null) {
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // Nothing to do.
+            }
+        }
+    }
+
+    static void closeQuietly(OutputStream out) {
+        if (out != null) {
+            try {
+                out.close();
+            } catch (IOException ignored) {
+                // Nothing to do.
+            }
+        }
+    }
+
+    /** @return True for the activities of this bundle, which are not activities of the app. */
+    static boolean isExtensionActivity(Activity activity) {
+        Class<?> type = activity.getClass();
+        return type == B9CCryptoActivity.class
+                || type == B9CSettingsActivity.class
+                || type == B9CIntroActivity.class
+                || type == B9CFilePickerActivity.class;
+    }
+
+    // endregion
+
+    // region Lifecycle
 
     /**
      * Shows the password screen when an activity of the app starts while the app is locked,
-     * and locks the app again when it stays in the background longer than the configured time.
+     * locks the app again when it stays in the background longer than the configured time,
+     * keeps the dragon button of the menu on top of the app and publishes the long-press shortcut.
      */
-    private static final class AutoLockCallbacks implements Application.ActivityLifecycleCallbacks {
+    private static final class LifecycleCallbacks implements Application.ActivityLifecycleCallbacks {
 
-        private final boolean enabled;
+        private final boolean autoLock;
         private final long lockAfterMillis;
+        private final boolean shortcut;
 
-        AutoLockCallbacks(boolean enabled, int lockAfterMinutes) {
-            this.enabled = enabled;
+        LifecycleCallbacks(boolean autoLock, int lockAfterMinutes, boolean shortcut) {
+            this.autoLock = autoLock;
             this.lockAfterMillis = lockAfterMinutes * 60_000L;
+            this.shortcut = shortcut;
         }
 
         @Override
@@ -1251,7 +1486,7 @@ public final class B9CCrypto {
 
             if (startedActivities == 1) {
                 long now = System.currentTimeMillis();
-                if (enabled && lastBackgroundTime > 0 && now - lastBackgroundTime > lockAfterMillis) {
+                if (autoLock && lastBackgroundTime > 0 && now - lastBackgroundTime > lockAfterMillis) {
                     // The app was away too long: close it and ask for the password again.
                     lock();
                     lastBackgroundTime = 0;
@@ -1265,11 +1500,21 @@ public final class B9CCrypto {
 
         @Override
         public void onActivityResumed(Activity activity) {
-            if (!shortcutPublished && !isExtensionActivity(activity)) {
-                Properties properties = B9CProps.read(activity, "b9c_crypto.properties");
-                if (properties != null && B9CProps.bool(properties, "shortcut", false)) {
-                    publishSettingsShortcut(activity);
-                }
+            if (isExtensionActivity(activity)) {
+                return;
+            }
+            if (!shortcutPublished && shortcut) {
+                publishSettingsShortcut(activity);
+            }
+            if (isUnlocked()) {
+                B9COverlay.attach(activity);
+            }
+        }
+
+        @Override
+        public void onActivityPaused(Activity activity) {
+            if (!isExtensionActivity(activity)) {
+                B9COverlay.detach(activity);
             }
         }
 
@@ -1283,10 +1528,6 @@ public final class B9CCrypto {
             if (startedActivities == 0) {
                 lastBackgroundTime = System.currentTimeMillis();
             }
-        }
-
-        @Override
-        public void onActivityPaused(Activity activity) {
         }
 
         @Override

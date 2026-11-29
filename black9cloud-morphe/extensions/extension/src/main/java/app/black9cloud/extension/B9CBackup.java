@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -85,6 +86,18 @@ public final class B9CBackup {
      */
     public static void exportTo(Context context, OutputStream out, char[] backupPassword)
             throws IOException {
+        exportTo(context, out, backupPassword, null);
+    }
+
+    /**
+     * Writes an encrypted archive with the data of the app to [out], or with only the files whose
+     * paths below the files directory are in [only], when it is not null. The stream is flushed,
+     * not closed.
+     *
+     * @throws IOException If the data of the app cannot be read, or the stream cannot be written.
+     */
+    public static void exportTo(Context context, OutputStream out, char[] backupPassword, Set<String> only)
+            throws IOException {
         if (!B9CCrypto.isUnlocked()) {
             throw new IOException("Unlock the app before exporting its data");
         }
@@ -111,14 +124,56 @@ public final class B9CBackup {
         // Closing the ZIP writes the GCM tag, but must not close the stream of the caller.
         OutputStream cipherStream = new javax.crypto.CipherOutputStream(new NonClosingOutputStream(out), cipher);
         try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(cipherStream, 256 * 1024))) {
+            if (only == null) {
+                exportPreferences(context, dataDirectory, zip);
+            }
+
+            File filesDirectory = new File(dataDirectory, DIRECTORY_FILES);
+            if (filesDirectory.isDirectory()) {
+                for (File file : collectFiles(filesDirectory, filesDirectory)) {
+                    if (only != null && !only.contains(relativeName(filesDirectory, file))) {
+                        continue;
+                    }
+                    boolean encrypted = B9CCrypto.isEncryptedFile(file);
+                    String directory = encrypted ? DIRECTORY_ENCRYPTED_FILES : DIRECTORY_FILES;
+                    zip.putNextEntry(new ZipEntry(directory + "/" + relativeName(filesDirectory, file)));
+                    try (InputStream in = new BufferedInputStream(B9CCrypto.openFileStream(file))) {
+                        copy(in, zip);
+                    }
+                    zip.closeEntry();
+                }
+            }
+
+            for (File file : only == null ? collectOthers(dataDirectory) : Collections.<File>emptyList()) {
+                zip.putNextEntry(new ZipEntry(relativeName(dataDirectory, file)));
+                try (InputStream in = new BufferedInputStream(new FileInputStream(file))) {
+                    copy(in, zip);
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    /**
+     * Writes everything the app stores, decrypted, as a plain ZIP archive to [out]: the
+     * preferences, the files, the databases and the other directories, as a backup that does not
+     * need any password to open. The stream is flushed, not closed.
+     *
+     * @throws IOException If the data of the app cannot be read, or the stream cannot be written.
+     */
+    public static void exportPlaintextZip(Context context, OutputStream out) throws IOException {
+        if (!B9CCrypto.isUnlocked()) {
+            throw new IOException("Unlock the app before exporting its data");
+        }
+
+        File dataDirectory = dataDirectory(context);
+        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(out, 256 * 1024))) {
             exportPreferences(context, dataDirectory, zip);
 
             File filesDirectory = new File(dataDirectory, DIRECTORY_FILES);
             if (filesDirectory.isDirectory()) {
                 for (File file : collectFiles(filesDirectory, filesDirectory)) {
-                    boolean encrypted = B9CCrypto.isEncryptedFile(file);
-                    String directory = encrypted ? DIRECTORY_ENCRYPTED_FILES : DIRECTORY_FILES;
-                    zip.putNextEntry(new ZipEntry(directory + "/" + relativeName(filesDirectory, file)));
+                    zip.putNextEntry(new ZipEntry(DIRECTORY_FILES + "/" + relativeName(filesDirectory, file)));
                     try (InputStream in = new BufferedInputStream(B9CCrypto.openFileStream(file))) {
                         copy(in, zip);
                     }
