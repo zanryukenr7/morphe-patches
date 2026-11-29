@@ -1,13 +1,15 @@
 /*
- * Per-app password protection (opt-in, beta).
+ * Per-app password protection and encryption at rest (opt-in, beta).
  *
- * When enabled, the app asks for a password when it starts, and the extension offers
- * AES-256-GCM encrypted SharedPreferences and file streams to the app. The key is derived
- * from the password with PBKDF2-HMAC-SHA256 and is held in memory only while the app runs.
+ * When enabled, the app asks for a password when it starts, and the extension offers AES-256-GCM
+ * encrypted SharedPreferences, encrypted file streams and encrypted .b9c backups of the app data
+ * to the app. The key is derived from the password with PBKDF2-HMAC-SHA256 (600000 iterations)
+ * and is held in memory only while the app runs. The app can be locked again automatically
+ * after a configurable time in the background.
  *
- * Note: a Morphe extension is a DEX file, so a native database library such as SQLCipher
- * cannot be merged into the app. The databases of the app are therefore not encrypted,
- * only the preferences and files that use the helpers of this extension.
+ * Note: a Morphe extension is a DEX file, so a native database library such as SQLCipher cannot
+ * be merged into the app. The SQLite databases of the app are therefore not encrypted; only the
+ * preferences and files that use the helpers of this extension are.
  */
 
 package app.black9cloud.patches.crypto
@@ -26,8 +28,9 @@ import org.w3c.dom.Element
 val encryptedStoragePatch = patch(
     name = "Embedded Encrypted Storage (Beta)",
     description =
-        "Asks for a password when the app starts and offers AES-256-GCM encrypted preferences " +
-            "and files to the app. Opt-in and per-app. If the password is lost, the data is lost.",
+        "Asks for a password when the app starts, and offers AES-256-GCM encrypted preferences, " +
+            "encrypted file streams and encrypted .b9c backups of the app data. Opt-in and " +
+            "per-app. If the password is lost, the data is lost.",
     default = false,
 ) {
     extendWith("extensions/b9c.mpe")

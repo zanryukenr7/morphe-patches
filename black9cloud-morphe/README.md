@@ -52,9 +52,31 @@ current Morphe patcher API (`patch { }` DSL), so it builds with `./gradlew :patc
 |---|---|---|
 | Universal Proxy | Routes the traffic through an HTTP, HTTPS or SOCKS5 proxy | proxyEnabled, proxyType, proxyHost, proxyPort, failClosed |
 | Strip Debug Symbols (Beta) | Removes debug symbol files that ship with the native libraries | stripDebugSymbols |
-| Embedded Encrypted Storage (Beta) | Password screen on app start, plus AES-256-GCM encrypted preferences | cryptoEnabled, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
+| Embedded Encrypted Storage (Beta) | Password screen on app start, AES-256-GCM encrypted preferences, encrypted file streams and encrypted `.b9c` backups of the app data | cryptoEnabled, cryptoAutoLock, cryptoAutoLockMinutes, cryptoMaxWrongAttempts |
 
 A username and password for the proxy are never stored in the app: they are entered at runtime.
+
+## The encrypted storage patch
+
+With the patch enabled, the app asks for a password on every cold start (and again after the
+auto-lock time in the background). The key is derived from the password with
+PBKDF2-HMAC-SHA256, 600000 iterations, and is held in memory only while the app is unlocked.
+There is no backdoor: a lost password means lost data.
+
+The extension `app.black9cloud.extension.B9CCrypto` offers the app:
+
+| API | What it does |
+|---|---|
+| `isUnlocked()` | Whether the password was entered in this process |
+| `encryptedPreferences(context, name)` | A `SharedPreferences` whose values are stored AES-256-GCM encrypted |
+| `openEncryptedOutputStream(file)` / `openEncryptedInputStream(file)` | File streams that encrypt and decrypt their content |
+| `B9CBackup.exportTo(context, out, password)` | Writes the data of the app as an encrypted `.b9c` archive (own backup password) |
+| `B9CBackup.restoreFrom(context, in, password)` | Restores the data of the app from a `.b9c` archive |
+
+**Not encrypted:** the SQLite databases of the app. A Morphe extension is a DEX file, so a native
+database library such as SQLCipher cannot be merged into a patched app. Data that the app stores
+in a database stays in plain text; only the preferences and files that go through the helpers
+above are encrypted.
 
 ## Building the .mpp file
 

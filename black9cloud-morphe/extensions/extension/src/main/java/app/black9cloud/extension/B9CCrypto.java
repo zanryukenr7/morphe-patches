@@ -8,6 +8,12 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Base64;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -19,16 +25,19 @@ import java.util.Properties;
 import java.util.Set;
 
 import javax.crypto.Cipher;
+import javax.crypto.CipherInputStream;
+import javax.crypto.CipherOutputStream;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Per-app password protection and AES-256-GCM encrypted preferences.
+ * Per-app password protection, AES-256-GCM encrypted preferences and encrypted files.
  *
  * The key is derived from the password with PBKDF2 and is held in memory only while the app
- * runs. There is no backdoor: without the password the data cannot be read.
+ * runs. There is no backdoor: without the password the data cannot be read. Encrypted backups
+ * of the data of the app are made with {@link B9CBackup}.
  */
 public final class B9CCrypto {
 
@@ -193,6 +202,82 @@ public final class B9CCrypto {
      */
     public static SharedPreferences encryptedPreferences(Context context, String name) {
         return new EncryptedPreferences(context.getApplicationContext(), name);
+    }
+
+    /**
+     * Opens a file of the app for writing, so everything written to it is stored AES-256-GCM
+     * encrypted. The file starts with the 12 byte GCM IV, followed by the ciphertext.
+     *
+     * @throws IOException If the app is locked, because without the password the key that
+     *                     encrypts the file does not exist.
+     */
+    public static java.io.OutputStream openEncryptedOutputStream(File file) throws IOException {
+        byte[] key = requireKey();
+
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IOException("The directory of " + file + " cannot be created");
+            }
+
+            OutputStream out = new java.io.BufferedOutputStream(new FileOutputStream(file));
+            byte[] iv = randomBytes(GCM_IV_LENGTH);
+            out.write(iv);
+
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
+                    new GCMParameterSpec(GCM_TAG_BITS, iv));
+
+            return new CipherOutputStream(out, cipher);
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("The file cannot be encrypted on this device", e);
+        }
+    }
+
+    /**
+     * Opens a file that was written with {@link #openEncryptedOutputStream(File)} for reading,
+     * decrypting it with the key of the password.
+     *
+     * @throws IOException If the app is locked, the file was not written by this class, or the
+     *                     password it was written with is not the password of this app.
+     */
+    public static InputStream openEncryptedInputStream(File file) throws IOException {
+        byte[] key = requireKey();
+
+        try {
+            InputStream in = new java.io.BufferedInputStream(new FileInputStream(file));
+            byte[] iv = new byte[GCM_IV_LENGTH];
+
+            int offset = 0;
+            while (offset < iv.length) {
+                int read = in.read(iv, offset, iv.length - offset);
+                if (read < 0) {
+                    in.close();
+                    throw new IOException(file + " is not an encrypted file");
+                }
+                offset += read;
+            }
+
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
+                    new GCMParameterSpec(GCM_TAG_BITS, iv));
+
+            return new CipherInputStream(in, cipher);
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("The file cannot be decrypted on this device", e);
+        }
+    }
+
+    private static byte[] requireKey() throws IOException {
+        byte[] key = masterKey;
+        if (key == null) {
+            throw new IOException("The app is locked, so the data cannot be encrypted or read");
+        }
+        return key;
     }
 
     private static final class EncryptedPreferences implements SharedPreferences {
