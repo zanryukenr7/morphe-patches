@@ -126,8 +126,8 @@ gradle-app.setting
 # Dependency directories
 node_modules/
 
-# gradle properties, due to Github token
-/gradle.properties
+# The project gradle.properties holds no secrets (GitHub Packages credentials come from
+# the GITHUB_ACTOR/GITHUB_TOKEN environment variables), so it is committed.
 
 # Ignore IDEA files
 .idea/
