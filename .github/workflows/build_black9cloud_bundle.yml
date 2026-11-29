@@ -31,31 +31,41 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Setup Java
         uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Show the Android SDK the runner has
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+          ls "$ANDROID_HOME" 2>/dev/null || true
+          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+
       - name: Build the patches file
         env:
           GITHUB_ACTOR: ${{ secrets.GPR_USER || github.actor }}
           GITHUB_TOKEN: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew :patches:buildAndroid --no-daemon --stacktrace
+          ./gradlew :patches:buildAndroid --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: List the build output
         if: always()
         run: ls -la patches/build/libs/ || true
 
-      - name: Upload the patches file
+      # The log is uploaded with the patches file, so a failure can be read without the
+      # Actions log viewer.
+      - name: Upload the patches file and the build log
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: black9cloud-mpp
-          path: black9cloud-morphe/patches/build/libs/*.mpp*
-          if-no-files-found: error
+          path: |
+            black9cloud-morphe/patches/build/libs/*.mpp*
+            black9cloud-morphe/build.log
+          if-no-files-found: ignore
