@@ -49,8 +49,8 @@ For more details see https://docs.gradle.org/9.9.1/release-notes.html
 
 To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.9.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
 Daemon will be stopped at the end of the build 
-> Task :patches:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :extensions:extension:preBuild UP-TO-DATE
+> Task :patches:checkKotlinGradlePluginConfigurationErrors SKIPPED
 > Task :extensions:extension:preReleaseBuild UP-TO-DATE
 > Task :extensions:extension:generateReleaseResources
 > Task :extensions:extension:checkReleaseDuplicateClasses
@@ -58,8 +58,8 @@ Daemon will be stopped at the end of the build
 > Task :extensions:extension:processReleaseNavigationResources
 > Task :extensions:extension:javaPreCompileRelease
 > Task :extensions:extension:mergeReleaseArtProfile
-> Task :extensions:extension:checkReleaseAarMetadata
 > Task :extensions:extension:mapReleaseSourceSetPaths
+> Task :extensions:extension:checkReleaseAarMetadata
 > Task :extensions:extension:parseReleaseLocalResources
 > Task :extensions:extension:compileReleaseNavigationResources
 > Task :extensions:extension:mergeReleaseResources
@@ -70,14 +70,17 @@ Daemon will be stopped at the end of the build
 > Task :extensions:extension:extractDeepLinksRelease
 > Task :extensions:extension:processReleaseMainManifest
 > Task :extensions:extension:processReleaseManifest
-> Task :extensions:extension:processReleaseManifestForPackage
 > Task :extensions:extension:extractProguardFiles
 > Task :extensions:extension:processReleaseJavaRes NO-SOURCE
+> Task :extensions:extension:processReleaseManifestForPackage
 > Task :extensions:extension:mergeReleaseStartupProfile
-> Task :extensions:extension:mergeReleaseJavaResource
 > Task :extensions:extension:processReleaseResources
 > Task :extensions:extension:expandReleaseArtProfileWildcards
 > Task :extensions:extension:mergeReleaseGeneratedProguardFiles
+> Task :extensions:extension:mergeReleaseJavaResource
+> Task :extensions:extension:minifyReleaseWithR8
+> Task :extensions:extension:syncExtension
+> Task :patches:processResources
 
 > Task :patches:compileKotlin
 w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/privacy/TelemetryNeutralizerPatch.kt:52:29 Redundant call of conversion method.
@@ -85,9 +88,6 @@ w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/pat
 w: file:///home/runner/work/morphe-patches/morphe-patches/black9cloud-morphe/patches/src/main/kotlin/app/black9cloud/patches/util/B9CUtils.kt:277:79 Redundant call of conversion method.
 
 > Task :patches:compileJava NO-SOURCE
-> Task :extensions:extension:minifyReleaseWithR8
-> Task :extensions:extension:syncExtension
-> Task :patches:processResources
 > Task :patches:classes
 > Task :patches:jar
 > Task :patches:desugarPatchesClasses
@@ -103,10 +103,10 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/9.9.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD SUCCESSFUL in 1m 19s
+BUILD SUCCESSFUL in 1m 5s
 33 actionable tasks: 33 executed
 Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.1/userguide/configuration_cache_enabling.html
 total 252
-drwxr-xr-x 2 runner runner   4096 Nov 29 18:10 .
-drwxr-xr-x 9 runner runner   4096 Nov 29 18:10 ..
--rw-r--r-- 1 runner runner 248427 Nov 29 18:10 patches-1.0.0.mpp
+drwxr-xr-x 2 runner runner   4096 Nov 29 18:12 .
+drwxr-xr-x 9 runner runner   4096 Nov 29 18:12 ..
+-rw-r--r-- 1 runner runner 248427 Nov 29 18:12 patches-1.1.0.mpp
