@@ -10,6 +10,10 @@ env:
   BUNDLE_URL: https://tmpfiles.org/dl/1795969826.3af85931f8b7521b/woAs3npksF5C/black9cloud-bundle.zip
   BUNDLE_PAGE: https://tmpfiles.org/1795969826.3af85931f8b7521b/woAs3npksF5C/black9cloud-bundle.zip
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   probe:
     name: Download and inspect bundle
@@ -20,34 +24,29 @@ jobs:
           set -uo pipefail
           mkdir -p work
           cd work
-          : > diagnostics.txt
           {
             echo "### date: $(date -u)"
-            echo "### runner: $(uname -a)"
             echo
-            echo "### curl -sSI (HEAD) on direct /dl/ URL"
+            echo "### HEAD direct /dl/ URL"
             curl -sS -I -L --max-time 60 "$BUNDLE_URL" 2>&1 | head -40
             echo
-            echo "### curl -sSI (HEAD) on page URL"
-            curl -sS -I -L --max-time 60 "$BUNDLE_PAGE" 2>&1 | head -40
-            echo
-            echo "### GET direct /dl/ URL (body head, status, size)"
+            echo "### GET direct /dl/ URL"
             code=$(curl -sS -L --max-time 300 -o black9cloud-bundle.zip -w '%{http_code}' "$BUNDLE_URL" 2>&1)
             echo "curl exit=$? http_code=$code"
             ls -la black9cloud-bundle.zip 2>&1
             echo "--- body head ---"
-            head -c 600 black9cloud-bundle.zip 2>&1 | tr -d '\0'
+            head -c 800 black9cloud-bundle.zip 2>&1 | tr -d '\0'
             echo
             echo
-            echo "### GET page URL (body head)"
+            echo "### GET page URL"
             code=$(curl -sS -L --max-time 120 -o page.html -w '%{http_code}' "$BUNDLE_PAGE" 2>&1)
             echo "curl exit=$? http_code=$code"
-            head -c 1500 page.html 2>&1
+            head -c 1200 page.html 2>&1
             echo
             echo
             echo "### file type"
             file black9cloud-bundle.zip 2>&1
-          } >> diagnostics.txt 2>&1
+          } > diagnostics.txt 2>&1
           cat diagnostics.txt
 
       - name: Unpack and list
@@ -58,7 +57,6 @@ jobs:
           unzip -q -o black9cloud-bundle.zip -d bundle
           echo "=== disk usage ==="
           du -sh bundle
-          echo "=== top level ==="
           ls -la bundle
           {
             echo "# black9cloud-bundle.zip contents"
@@ -67,21 +65,46 @@ jobs:
             find bundle -type f -printf '%10s  %p\n' | sort -k2 | head -2000
             echo '```'
           } > bundle-contents.md
-          find bundle -type f | wc -l
-          echo "=== build config files ==="
+          echo "=== build config files ===" | tee -a bundle-contents.md
           for f in $(find bundle -maxdepth 3 -type f \( -name '*.gradle.kts' -o -name 'settings.gradle*' -o -name 'gradle.properties' -o -name 'package.json' -o -name 'README*' -o -name '*.toml' \) | head -20); do
-            echo "########## $f"
-            head -c 3000 "$f" || true
-            echo
+            echo "########## $f" | tee -a bundle-contents.md
+            head -c 3000 "$f" | tee -a bundle-contents.md || true
           done
+
+      - name: Report diagnostics as an issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd work
+          {
+            echo "Probe run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo '## diagnostics.txt'
+            echo '```'
+            cat diagnostics.txt 2>/dev/null || echo "(missing)"
+            echo '```'
+            if [ -f bundle-contents.md ]; then
+              echo
+              echo '## bundle-contents.md'
+              cat bundle-contents.md
+            fi
+            if [ -f black9cloud-bundle.zip ]; then
+              echo
+              echo "## zip"
+              echo '```'
+              unzip -l black9cloud-bundle.zip | head -200
+              echo '```'
+            fi
+          } > report.md
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Probe diagnostics $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --body-file report.md
 
       - name: Upload artifact
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: black9cloud-bundle
-          archive: false
-          path: |
-            work/diagnostics.txt
-            work/black9cloud-bundle.zip
-            work/bundle-contents.md
+          name: black9cloud-bundle-probe
+          path: work/
+          if-no-files-found: ignore
