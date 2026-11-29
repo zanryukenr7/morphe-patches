@@ -1,0 +1,64 @@
+name: Fetch bundle (probe)
+
+on:
+  push:
+    branches:
+      - 'arena/**'
+  workflow_dispatch:
+
+env:
+  BUNDLE_URL: https://tmpfiles.org/dl/1795969826.3af85931f8b7521b/woAs3npksF5C/black9cloud-bundle.zip
+
+jobs:
+  probe:
+    name: Download and inspect bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download bundle
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          curl -fL --retry 3 --retry-delay 5 -o black9cloud-bundle.zip "$BUNDLE_URL"
+          ls -la black9cloud-bundle.zip
+          file black9cloud-bundle.zip || true
+
+      - name: Unpack and list
+        run: |
+          set -euo pipefail
+          cd work
+          unzip -q -o black9cloud-bundle.zip -d bundle
+          echo "=== disk usage ==="
+          du -sh bundle
+          echo "=== top level ==="
+          ls -la bundle
+          echo "=== file list (first 400) ==="
+          find bundle -type f -printf '%10s  %p\n' | sort -k2 | head -400
+          echo "=== total file count ==="
+          find bundle -type f | wc -l
+          {
+            echo "# black9cloud-bundle.zip contents"
+            echo
+            echo '```'
+            find bundle -type f -printf '%10s  %p\n' | sort -k2 | head -2000
+            echo '```'
+          } > bundle-contents.md
+
+      - name: Show build config files
+        run: |
+          cd work
+          for f in $(find bundle -maxdepth 3 -type f \( -name '*.gradle.kts' -o -name 'settings.gradle*' -o -name 'gradle.properties' -o -name 'package.json' -o -name 'README*' -o -name '*.toml' \) | head -20); do
+            echo "########## $f"
+            head -c 4000 "$f" || true
+            echo
+          done
+
+      - name: Upload bundle artifact
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: black9cloud-bundle
+          archive: false
+          path: |
+            work/black9cloud-bundle.zip
+            work/bundle-contents.md
