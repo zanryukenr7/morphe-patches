@@ -15,6 +15,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Bundle;
 import android.os.Looper;
+import android.system.Os;
+import android.system.OsConstants;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -23,6 +25,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -246,6 +249,158 @@ public final class B9CCrypto {
         synchronized (unlockMonitor) {
             masterKey = key;
             unlockMonitor.notifyAll();
+        }
+    }
+
+    /** Checks the app's master password again before a destructive action. */
+    static boolean verifyMasterPassword(Context context, char[] password) {
+        byte[] key = null;
+        byte[] expected = null;
+        byte[] actual = null;
+        try {
+            SharedPreferences preferences = state(context);
+            String saltText = preferences.getString(KEY_SALT, null);
+            String verifierText = preferences.getString(KEY_VERIFIER, null);
+            if (saltText == null || verifierText == null) {
+                return false;
+            }
+            byte[] salt = decode(saltText);
+            expected = decode(verifierText);
+            key = deriveOrNull(password, salt);
+            actual = key == null ? null : sha256OrNull(key);
+            return actual != null && expected != null && MessageDigest.isEqual(actual, expected);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (key != null) Arrays.fill(key, (byte) 0);
+            if (expected != null) Arrays.fill(expected, (byte) 0);
+            if (actual != null) Arrays.fill(actual, (byte) 0);
+            if (password != null) Arrays.fill(password, '\0');
+        }
+    }
+
+    /**
+     * Best-effort overwrite and deletion of every entry below this app's private data directory.
+     * Android flash storage may retain old physical blocks, so this is not a forensic-erasure
+     * guarantee. Symlinks are unlinked without following them; other apps are never traversed.
+     *
+     * @return A human-readable summary, including paths that could not be wiped.
+     */
+    static String overwriteAndDeleteAppData(Context context) {
+        File files = context.getFilesDir();
+        File root = files == null ? null : files.getParentFile();
+        if (root == null) {
+            return "The app data directory could not be located.";
+        }
+        try {
+            root = root.getCanonicalFile();
+            String expected = context.getApplicationInfo().dataDir;
+            if (expected == null || !root.equals(new File(expected).getCanonicalFile())) {
+                return "Safety check failed: the target is not this app's private data directory.";
+            }
+        } catch (IOException e) {
+            return "The app data directory could not be verified.";
+        }
+
+        WipeStats stats = new WipeStats();
+        List<File> roots = new ArrayList<>();
+        roots.add(root);
+        // Also wipe this package's own external files/cache/media directories. Resolve them from
+        // the unwrapped Android context; never walk a shared storage root or another package.
+        Context raw = baseContext(applicationContext(context));
+        addOwnedRoots(roots, raw.getExternalFilesDirs(null));
+        addOwnedRoots(roots, raw.getExternalCacheDirs());
+        addOwnedRoots(roots, raw.getExternalMediaDirs());
+        for (File wipeRoot : roots) {
+            File[] children = wipeRoot.listFiles();
+            if (children == null) {
+                stats.failures.add(wipeRoot.getName() + " (directory unavailable)");
+                continue;
+            }
+            for (File child : children) {
+                wipeNode(child, wipeRoot, stats);
+            }
+        }
+        if (stats.failures.isEmpty()) {
+            return "Best-effort wipe completed: " + stats.overwritten + " files overwritten and deleted. "
+                    + "Android flash storage may retain old physical blocks.";
+        }
+        StringBuilder result = new StringBuilder("Wipe was partial: ")
+                .append(stats.overwritten).append(" files overwritten and deleted. Could not wipe: ");
+        for (int i = 0; i < stats.failures.size() && i < 8; i++) {
+            if (i > 0) result.append(", ");
+            result.append(stats.failures.get(i));
+        }
+        if (stats.failures.size() > 8) result.append(" and ").append(stats.failures.size() - 8).append(" more");
+        return result.toString();
+    }
+
+    private static void addOwnedRoots(List<File> roots, File[] candidates) {
+        if (candidates == null) return;
+        for (File candidate : candidates) {
+            if (candidate == null) continue;
+            try {
+                File canonical = candidate.getCanonicalFile();
+                if (canonical.isDirectory() && !roots.contains(canonical)) roots.add(canonical);
+            } catch (IOException ignored) {
+                // A missing or unavailable app-specific external volume is not traversed.
+            }
+        }
+    }
+
+    private static final class WipeStats {
+        int overwritten;
+        final List<String> failures = new ArrayList<>();
+    }
+
+    private static void wipeNode(File entry, File root, WipeStats stats) {
+        String path = entry.getAbsolutePath();
+        try {
+            android.system.StructStat stat = Os.lstat(path);
+            if (OsConstants.S_ISLNK(stat.st_mode)) {
+                if (!entry.delete()) stats.failures.add(entry.getName());
+                return;
+            }
+            File canonical = entry.getCanonicalFile();
+            if (!canonical.getPath().startsWith(root.getPath() + File.separator)) {
+                stats.failures.add(entry.getName() + " (outside app directory; not followed)");
+                return;
+            }
+            if (OsConstants.S_ISDIR(stat.st_mode)) {
+                File[] children = entry.listFiles();
+                if (children != null) {
+                    for (File child : children) wipeNode(child, root, stats);
+                }
+                if (!entry.delete()) stats.failures.add(entry.getName() + " (directory)");
+                return;
+            }
+            if (!OsConstants.S_ISREG(stat.st_mode)) {
+                if (!entry.delete()) stats.failures.add(entry.getName() + " (special file)");
+                return;
+            }
+
+            long length = entry.length();
+            try (RandomAccessFile file = new RandomAccessFile(entry, "rw")) {
+                SecureRandom random = new SecureRandom();
+                byte[] buffer = new byte[64 * 1024];
+                long remaining = length;
+                file.seek(0);
+                while (remaining > 0) {
+                    random.nextBytes(buffer);
+                    int count = (int) Math.min((long) buffer.length, remaining);
+                    file.write(buffer, 0, count);
+                    remaining -= count;
+                }
+                file.getFD().sync();
+                Arrays.fill(buffer, (byte) 0);
+            }
+            if (!entry.delete()) {
+                stats.failures.add(entry.getName() + " (overwritten, delete failed)");
+            } else {
+                stats.overwritten++;
+            }
+        } catch (Exception e) {
+            stats.failures.add(entry.getName());
         }
     }
 

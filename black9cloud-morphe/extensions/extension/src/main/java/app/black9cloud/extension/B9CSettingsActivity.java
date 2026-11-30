@@ -146,8 +146,75 @@ public class B9CSettingsActivity extends Activity {
         content.addView(button(B9COverlay.isHidden(this) ? "SHOW DRAGON BUTTON" : "HIDE DRAGON BUTTON",
                 v -> toggleDragon()));
         content.addView(button("LOCK STORAGE NOW", v -> lockNow()));
+        TextView wipe = button("FULL APP WIPE · IRREVERSIBLE", v -> confirmFullWipe());
+        wipe.setTextColor(0xFFFF6B6B);
+        content.addView(wipe);
+        content.addView(text("Requires the master password. Attempts a random overwrite and deletes " +
+                "this app's private data only. Flash storage may retain old physical blocks; " +
+                "secure erasure cannot be guaranteed.", 0xFF777777));
         content.addView(button("CLOSE", v -> finish()));
         show(content);
+    }
+
+    /** Requires the master password immediately before the irreversible app-data wipe. */
+    private void confirmFullWipe() {
+        EditText password = new EditText(this);
+        password.setHint("Master password");
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setSingleLine(true);
+
+        LinearLayout prompt = new LinearLayout(this);
+        prompt.setOrientation(LinearLayout.VERTICAL);
+        prompt.setPadding(dp(24), dp(4), dp(24), dp(8));
+        TextView warning = text("This attempts to overwrite and delete this app's private files, " +
+                "its own external files, preferences, databases and caches. The app will reset and ask you to set a new " +
+                "password when next opened. It cannot erase other apps or guarantee removal from " +
+                "flash-storage backups and remapped blocks.", 0xFFD0D0D0);
+        warning.setPadding(0, 0, 0, dp(12));
+        prompt.addView(warning);
+        prompt.addView(password);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Full app wipe")
+                .setView(prompt)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("VERIFY AND WIPE", (dialog, which) -> {
+                    char[] entered = password.getText().toString().toCharArray();
+                    password.setText("");
+                    toast("Verifying password…");
+                    new Thread(() -> {
+                        boolean valid = B9CCrypto.verifyMasterPassword(this, entered);
+                        runOnUiThread(() -> {
+                            if (!valid) {
+                                new AlertDialog.Builder(this)
+                                        .setTitle("Wipe cancelled")
+                                        .setMessage("The master password did not match. No files were wiped.")
+                                        .setPositiveButton("OK", null)
+                                        .show();
+                                return;
+                            }
+                            runAppWipe();
+                        });
+                    }, "b9c-wipe-verify").start();
+                })
+                .show();
+    }
+
+    /** Overwrites and deletes only the private data directory of this patched app. */
+    private void runAppWipe() {
+        toast("Overwriting this app's files. Keep the app open…");
+        new Thread(() -> {
+            String result = B9CCrypto.overwriteAndDeleteAppData(this);
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setTitle("Wipe result")
+                    .setMessage(result)
+                    .setCancelable(false)
+                    .setPositiveButton("CLOSE APP", (dialog, which) -> {
+                        B9CCrypto.lock();
+                        android.os.Process.killProcess(android.os.Process.myPid());
+                    })
+                    .show());
+        }, "b9c-app-wipe").start();
     }
 
     // region Exports

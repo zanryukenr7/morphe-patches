@@ -131,6 +131,10 @@ with:
 * **Restore from a .b9c backup**: the preferences are replaced through the encrypted preferences,
   files are rewritten encrypted, so nothing stays in plain text in the app. Because the archive
   holds the data decrypted, a backup can be restored after a reinstall or with a new app password.
+* **Full app wipe**: re-enter the master password, then confirm to overwrite files with random
+  bytes and delete this app's private data and its own external files/cache/media directories.
+  This does not touch other apps. Flash storage wear-levelling, snapshots and backups mean a
+  random overwrite cannot guarantee forensic erasure; this is a best-effort wipe, not a promise.
 * **Hide / show dragon button**, and **Lock storage now**.
 
 ### One screen: the emblem, the name, the password
