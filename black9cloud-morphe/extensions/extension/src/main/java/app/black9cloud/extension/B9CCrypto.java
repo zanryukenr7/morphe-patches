@@ -760,6 +760,12 @@ public final class B9CCrypto {
         if (!path.startsWith(dataDirectoryPath + "/")) {
             return false;
         }
+        // Gecko/Firefox reads its profile with native code (including SQLite). Encrypting profile
+        // files via Java stream hooks or the plaintext sweep would make the browser lose/corrupt
+        // history and settings, so leave that native-managed subtree untouched.
+        if (isGeckoProfilePath(path)) {
+            return false;
+        }
         if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")
                 || path.toLowerCase(Locale.US).contains("/listening_cache/")) {
             // Pear Music's playback cache is transient media addressed outside the Java file APIs.
@@ -772,6 +778,25 @@ public final class B9CCrypto {
         }
         // Media is left as it is, because players and viewers open it by path, which no hook sees.
         return encryptMedia || !isMediaName(name);
+    }
+
+    /** True for known Gecko browser packages whose profile is written by native code. */
+    static boolean hasNativeGeckoProfile(Context context) {
+        if (context == null) return false;
+        String packageName = context.getPackageName();
+        return "org.mozilla.firefox".equals(packageName)
+                || "org.mozilla.fenix".equals(packageName)
+                || "org.mozilla.firefox_beta".equals(packageName)
+                || "org.mozilla.fennec_fdroid".equals(packageName)
+                || "org.ironfoxoss.ironfox".equals(packageName);
+    }
+
+    private static boolean isGeckoProfilePath(String path) {
+        if (app == null || !hasNativeGeckoProfile(app)) return false;
+        String lower = path.toLowerCase(Locale.US);
+        return lower.contains("/files/mozilla/")
+                || lower.contains("/files/moz_profiles/")
+                || lower.contains("/files/geckoview/");
     }
 
     static boolean isMediaName(String name) {

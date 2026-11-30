@@ -191,6 +191,10 @@ The extension `app.black9cloud.extension.B9CCrypto` also offers:
 * `FileChannel` and the descriptor of a stream, and `ParcelFileDescriptor.open`: they belong to the
   file as it is on disk, so what goes through them is the encrypted form.
 * SQLite databases, see above, and files the app keeps in its cache directory on purpose.
+* For Firefox, Firefox-derived browsers and IronFox, native Gecko profile directories (`files/mozilla`,
+  `files/moz_profiles`, `files/geckoview`) are deliberately excluded from file encryption. Gecko and
+  SQLite write those files through native code; encrypting them via Java hooks could corrupt the
+  profile. The menu warns that browser history and profile data are not covered.
 * On a modern, unrooted device no other app can read the private directory of an app anyway:
   the encryption protects the data against root, ADB and backup extraction.
 

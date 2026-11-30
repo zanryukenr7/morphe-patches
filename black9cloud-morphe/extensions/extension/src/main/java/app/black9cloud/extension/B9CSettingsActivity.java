@@ -674,9 +674,13 @@ public class B9CSettingsActivity extends Activity {
                 statusLine.setText(B9CCrypto.isUnlocked()
                         ? (found > 0 ? "ENCRYPTED \u00b7 UNLOCKED" : "NOT ENCRYPTED YET \u00b7 UNLOCKED")
                         : "LOCKED");
-                statusDetail.setText(total == 0
+                String detail = total == 0
                         ? "No files in the private storage of this app yet. Write something in the app, or run the encryption test."
-                        : found + " of " + total + " files are stored AES-256-GCM encrypted.");
+                        : found + " of " + total + " files are stored AES-256-GCM encrypted.";
+                if (B9CCrypto.hasNativeGeckoProfile(B9CSettingsActivity.this)) {
+                    detail += " Gecko browser profile files are intentionally left untouched: native storage and SQLite are outside these hooks. This avoids corrupting browser data, but does not encrypt its history or profile.";
+                }
+                statusDetail.setText(detail);
             });
         }, "b9c-scan").start();
     }
