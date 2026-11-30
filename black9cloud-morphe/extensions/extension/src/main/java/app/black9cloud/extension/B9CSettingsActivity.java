@@ -645,7 +645,7 @@ public class B9CSettingsActivity extends Activity {
         new Thread(() -> {
             String title;
             String message;
-            String name = "b9c-probe-" + System.currentTimeMillis() + ".txt";
+            String name = "b9cprobe-" + System.currentTimeMillis() + ".txt";
             File raw = new File(getFilesDir(), name);
             try {
                 String expected = "BLACK 9 CLOUD probe " + System.nanoTime();
