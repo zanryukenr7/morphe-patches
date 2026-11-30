@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Bundle;
 import android.os.Looper;
 
@@ -66,6 +67,9 @@ import android.util.Base64;
  * Encrypted files carry a marker, so files written before the patch, or by code that opens files
  * by path inside the framework, are still read correctly.
  *
+ * The password screen is {@link B9CLockScreen}, a view on top of the activity of the app that is
+ * in front, so no activity of the extension is started while the app starts.
+ *
  * The key is derived from the password and is held in memory only while the app is unlocked.
  * While the app is locked, nothing encrypted is ever destroyed and nothing throws: encrypted
  * files read from the main thread are empty, files read from another thread wait for the password,
@@ -107,9 +111,6 @@ public final class B9CCrypto {
     private static boolean callbacksRegistered;
     private static boolean shortcutPublished;
     private static boolean sweepStarted;
-    private static int lockScreensStarted;
-    private static boolean lockScreenPending;
-    private static long lockScreenRequested;
 
     /** The application, its data directory and the policy, set when the app starts. */
     private static Context app;
@@ -122,6 +123,9 @@ public final class B9CCrypto {
             "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac",
             "mp4", "m4v", "mkv", "webm", "avi", "mov", "3gp", "3g2", "ts", "mpg", "mpeg",
             "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "pdf"));
+
+    /** The activity of the app that is in front, so it can be locked from the menu. */
+    private static WeakReference<Activity> foreground = new WeakReference<>(null);
 
     /** Activities of the app that were created while it was locked, to recreate on unlock. */
     private static final List<WeakReference<Activity>> createdWhileLocked = new ArrayList<>();
@@ -233,53 +237,6 @@ public final class B9CCrypto {
         }
     }
 
-    /**
-     * Shows the password screen on top of the app, from inside the app.
-     *
-     * @param relaunch Whether the launcher activity of the app is to be started after the
-     *                 password was entered, which is the case when the auto-lock closed the app.
-     */
-    static void showLockScreen(Context context, boolean relaunch) {
-        long now = System.currentTimeMillis();
-        if (lockScreensStarted > 0) {
-            // One password screen at a time.
-            return;
-        }
-        if (lockScreenPending && now - lockScreenRequested < 2_000L) {
-            // One is on its way already: the activity of the app may ask for it twice while it
-            // starts, and the screens must not stack up.
-            return;
-        }
-
-        Intent intent = new Intent(context, B9CCryptoActivity.class);
-        intent.putExtra(B9CCryptoActivity.EXTRA_RELAUNCH, relaunch);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-
-        try {
-            context.startActivity(intent);
-            lockScreenPending = true;
-            lockScreenRequested = now;
-        } catch (Exception e) {
-            // Starting the activity failed. The app keeps running locked.
-        }
-    }
-
-    /** The password screen counts its started instances, so the app does not stack them up. */
-    static void lockScreenStarted() {
-        lockScreenPending = false;
-        lockScreensStarted++;
-    }
-
-    static void lockScreenStopped() {
-        lockScreensStarted = Math.max(0, lockScreensStarted - 1);
-    }
-
-    static void lockScreenDestroyed() {
-        lockScreensStarted = 0;
-        lockScreenPending = false;
-    }
-
     /** @return True while the password of this app was entered in this process. */
     public static boolean isUnlocked() {
         return masterKey != null;
@@ -304,10 +261,16 @@ public final class B9CCrypto {
         B9COverlay.dismissMenu();
     }
 
-    /** Locks the app and asks for the password again, from the menu of the dragon button. */
+    /**
+     * Locks the app and asks for the password again, from the menu of the dragon button. The
+     * password screen is drawn on top of the activity of the app that is in front next.
+     */
     public static void lockNow(Context context) {
         lock();
-        showLockScreen(context, false);
+        Activity activity = foreground.get();
+        if (activity != null) {
+            B9CLockScreen.attach(activity);
+        }
     }
 
     /**
@@ -335,27 +298,8 @@ public final class B9CCrypto {
             }
         }
 
-        if (relaunch && stale.isEmpty()) {
-            startLauncher(context);
-        }
-
-        IntroLauncher.showDeferred(context);
         startSweep();
         B9CShare.cleanup(context);
-    }
-
-    /** Starts the launcher activity of the app, as the launcher of the device would. */
-    static void startLauncher(Context context) {
-        try {
-            Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-            if (intent == null) {
-                return;
-            }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
-        } catch (Exception ignored) {
-            // The app has no such activity anymore.
-        }
     }
 
     /**
@@ -708,28 +652,40 @@ public final class B9CCrypto {
 
     /** Replaces {@code Environment.getExternalStorageDirectory()}, see {@link #externalFilesDir(Context, String)}. */
     public static File externalStorageDirectory() {
-        return externalDirectory(null, false, "shared");
+        File directory = externalDirectory(null, false, "shared");
+        return directory != null ? directory : Environment.getExternalStorageDirectory();
     }
 
     /** Replaces {@code Environment.getExternalStoragePublicDirectory(String)}, see {@link #externalFilesDir(Context, String)}. */
     public static File externalStoragePublicDirectory(String type) {
-        return externalDirectory(null, false, type);
+        File directory = externalDirectory(null, false, type);
+        return directory != null ? directory : Environment.getExternalStoragePublicDirectory(type);
     }
 
     private static File externalDirectory(Context context, boolean cache, String type) {
         Context application = context == null ? app : applicationContext(context);
-        if (application == null) {
-            return null;
+        if (application != null) {
+            File root = cache ? application.getCacheDir() : application.getFilesDir();
+            if (root != null) {
+                File directory = new File(
+                        new File(root, cache ? "b9c-external-cache" : "b9c-external"),
+                        type == null ? "" : type);
+                if (directory.isDirectory() || directory.mkdirs()) {
+                    return directory;
+                }
+            }
         }
-        File root = cache ? application.getCacheDir() : application.getFilesDir();
-        if (root == null) {
-            return null;
+
+        // The app has not started yet, or its directories cannot be made: the real directory is
+        // better than nothing, because the app builds a path from what this returns.
+        try {
+            if (context != null) {
+                return cache ? context.getExternalCacheDir() : context.getExternalFilesDir(type);
+            }
+        } catch (Exception ignored) {
+            // Fall through to the deprecated calls.
         }
-        File directory = new File(new File(root, cache ? "b9c-external-cache" : "b9c-external"), type == null ? "" : type);
-        if (!directory.isDirectory() && !directory.mkdirs()) {
-            return null;
-        }
-        return directory;
+        return cache ? null : Environment.getExternalStoragePublicDirectory(type == null ? "" : type);
     }
 
     /**
@@ -1457,10 +1413,7 @@ public final class B9CCrypto {
     /** @return True for the activities of this bundle, which are not activities of the app. */
     static boolean isExtensionActivity(Activity activity) {
         Class<?> type = activity.getClass();
-        return type == B9CCryptoActivity.class
-                || type == B9CSettingsActivity.class
-                || type == B9CIntroActivity.class
-                || type == B9CFilePickerActivity.class;
+        return type == B9CSettingsActivity.class || type == B9CFilePickerActivity.class;
     }
 
     // endregion
@@ -1490,11 +1443,12 @@ public final class B9CCrypto {
                 return;
             }
 
+            foreground = new WeakReference<>(activity);
+
             if (!isUnlocked()) {
                 synchronized (createdWhileLocked) {
                     createdWhileLocked.add(new WeakReference<>(activity));
                 }
-                showLockScreen(activity, false);
             }
         }
 
@@ -1504,19 +1458,22 @@ public final class B9CCrypto {
                 return;
             }
 
+            foreground = new WeakReference<>(activity);
             startedActivities++;
 
             if (startedActivities == 1) {
                 long now = System.currentTimeMillis();
                 if (autoLock && lastBackgroundTime > 0 && now - lastBackgroundTime > lockAfterMillis) {
-                    // The app was away too long: close it and ask for the password again.
+                    // The app was away too long: lock it again.
                     lock();
-                    lastBackgroundTime = 0;
-                    showLockScreen(activity, true);
-                    activity.finishAffinity();
-                } else if (!isUnlocked()) {
-                    showLockScreen(activity, false);
                 }
+                lastBackgroundTime = 0;
+            }
+
+            // Nothing of the app is reachable without the password, so the screen goes on top of
+            // the activity as soon as it starts, before it draws anything else.
+            if (!isUnlocked()) {
+                B9CLockScreen.attach(activity);
             }
         }
 
@@ -1530,6 +1487,8 @@ public final class B9CCrypto {
             }
             if (isUnlocked()) {
                 B9COverlay.attach(activity);
+            } else {
+                B9CLockScreen.attach(activity);
             }
         }
 
@@ -1561,6 +1520,8 @@ public final class B9CCrypto {
             if (isExtensionActivity(activity)) {
                 return;
             }
+
+            B9CLockScreen.detach(activity);
 
             synchronized (createdWhileLocked) {
                 for (int i = createdWhileLocked.size() - 1; i >= 0; i--) {

@@ -32,7 +32,8 @@ import java.util.Set;
 /**
  * The BLACK 9 CLOUD menu of an app with the encrypted storage patch: the encrypted backup, the
  * exports, the share options and the lock. Reached by long-pressing the icon of the app, or by
- * the dragon button the patch draws on top of the app, see {@link B9COverlay}.
+ * the dragon button the patch draws on top of the app, see {@link B9COverlay}. While the app is
+ * locked, the password screen of {@link B9CLockScreen} covers it.
  *
  * Nothing here works while the app is locked, because the data is encrypted with the password.
  * The backup password can be the same as the password that unlocks the app, or a different one.
@@ -86,6 +87,8 @@ public class B9CSettingsActivity extends Activity {
 
         if (!B9CCrypto.isUnlocked()) {
             buildLockedUi();
+            // The password screen goes on top of the menu, as it does on top of the app.
+            B9CLockScreen.attach(this);
             return;
         }
 
@@ -120,10 +123,7 @@ public class B9CSettingsActivity extends Activity {
         content.addView(heading("BLACK 9 CLOUD"));
         content.addView(text("LOCKED", 0xFFFF6B6B));
         content.addView(text("The data of this app is encrypted. Enter the password to export, share or lock it.", 0xFF8A8A8A));
-        content.addView(button("UNLOCK", v -> {
-            B9CCrypto.showLockScreen(this, false);
-            finish();
-        }));
+        content.addView(button("UNLOCK", v -> B9CLockScreen.attach(this)));
         content.addView(button("CLOSE", v -> finish()));
         show(content);
     }

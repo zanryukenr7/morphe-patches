@@ -30,14 +30,16 @@ final class B9CProps {
         }
     }
 
+    /** @return The value of the key, or [fallback] when the app has no such asset or key. */
     static boolean bool(Properties properties, String key, boolean fallback) {
-        String value = properties.getProperty(key);
+        String value = properties == null ? null : properties.getProperty(key);
         return value == null ? fallback : Boolean.parseBoolean(value.trim());
     }
 
     static int integer(Properties properties, String key, int fallback) {
         try {
-            return Integer.parseInt(properties.getProperty(key, String.valueOf(fallback)).trim());
+            String value = properties == null ? null : properties.getProperty(key);
+            return value == null ? fallback : Integer.parseInt(value.trim());
         } catch (NumberFormatException e) {
             return fallback;
         }
@@ -45,9 +47,16 @@ final class B9CProps {
 
     static long longer(Properties properties, String key, long fallback) {
         try {
-            return Long.parseLong(properties.getProperty(key, String.valueOf(fallback)).trim());
+            String value = properties == null ? null : properties.getProperty(key);
+            return value == null ? fallback : Long.parseLong(value.trim());
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    /** @return The value of the key, or [fallback] when the app has no such asset or key. */
+    static String string(Properties properties, String key, String fallback) {
+        String value = properties == null ? null : properties.getProperty(key);
+        return value == null || value.trim().isEmpty() ? fallback : value.trim();
     }
 }

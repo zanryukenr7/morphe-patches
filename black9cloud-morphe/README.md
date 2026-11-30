@@ -48,7 +48,7 @@ in expert mode, tick the patches you want for the app you are patching.
 
 | Patch | What it does | Options |
 |---|---|---|
-| BLACK 9 CLOUD Intro Screen | Shows the emblem when the app starts | introEnabled, introDurationMs, introShowTagline, introBgColor |
+| BLACK 9 CLOUD Intro Screen | The emblem, the name and the tagline on the password screen, with its background color and its tagline | introEnabled, introDurationMs, introShowTagline, introBgColor |
 
 ### ⚙️ More patches (opt-in)
 
@@ -63,8 +63,11 @@ A username and password for the proxy are never stored in the app: they are ente
 ## The encrypted storage patch
 
 Applying the patch is what turns the encryption on: there is no separate on/off option, and the
-app asks for its password every time it starts. The password screen shows *on top of* the app, so
-the icon, the name and the launcher entry of the app are exactly what they were. The key is
+app asks for its password every time it starts. The password screen is a **view** the extension
+draws on top of the activity of the app that is in front — no activity is started while the app
+starts, which is what some launchers and devices refuse to show, and what made apps look like they
+did not start at all. The icon, the name and the launcher entry of the app are exactly what they
+were. The key is
 derived from the password with PBKDF2-HMAC-SHA256, 600000 iterations, and is held in memory only
 while the app is unlocked. There is no backdoor: a lost password means lost data.
 
@@ -129,9 +132,17 @@ with:
   holds the data decrypted, a backup can be restored after a reinstall or with a new app password.
 * **Hide / show dragon button**, and **Lock storage now**.
 
+### One screen: the emblem, the name, the password
+
+While the app is locked nothing else is reachable, so the entry screen is the password screen: the
+emblem, `BLACK 9 CLOUD`, the tagline `STEALTHY • CRUEL`, a hairline, the password field and the
+button. There is no separate intro activity any more. On a light background (the *Intro Screen*
+patch can set one) the emblem is drawn as the black silhouette and the text in black, on the
+default pure black of an AMOLED display as the white outline and the text in white.
+
 ### The emblem
 
-The emblem of the lock screen, of the menu and of the intro is copied into the app by the patch,
+The emblem of the password screen and of the menu is copied into the app by the patch,
 and a small copy of it is carried inside the extension code itself, so the emblem shows even if
 the resource of the app cannot be read: on the black of the lock screen as the white outline, on
 a light intro screen as the black silhouette.
@@ -218,7 +229,7 @@ black9cloud-morphe/
     └── src/main/java/app/black9cloud/extension/
         ├── B9CIntroActivity.java  IntroLauncher.java
         ├── ProxyConfig.java
-        ├── B9CCrypto.java  B9CCryptoActivity.java  B9COverlay.java
+        ├── B9CCrypto.java  B9CLockScreen.java  B9CEmblem.java  B9COverlay.java
         ├── B9CSettingsActivity.java  B9CFilePickerActivity.java
         ├── B9CBackup.java  B9CShare.java  B9CShareProvider.java
         ├── B9CFileStreams.java  B9CFileOutputStream.java  B9CFileInputStream.java

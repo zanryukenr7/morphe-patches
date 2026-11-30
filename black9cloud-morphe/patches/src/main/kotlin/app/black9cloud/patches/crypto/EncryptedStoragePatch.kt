@@ -10,8 +10,9 @@
  * Nothing is thrown while the app is locked: an app that reads its files at start-up gets empty
  * content instead of an exception, so it cannot crash before the password screen covers it.
  *
- * The password screen shows on top of the app, so the icon, the name and the launcher entry of
- * the app stay exactly what they were. The data of the app can be exported as an encrypted .b9c
+ * The password screen is a view on top of the activity of the app that is in front: no activity
+ * is started while the app starts, so the icon, the name and the launcher entry of the app stay
+ * exactly what they were, and nothing can refuse to show the screen. The data of the app can be exported as an encrypted .b9c
  * archive, shared, exported in plain text after the password is entered again, and restored,
  * through the long-press shortcut "B9C menu" or the dragon button.
  *
@@ -166,11 +167,8 @@ val encryptedStoragePatch = patch(
         document("AndroidManifest.xml").use { manifest ->
             val application = manifest.getElementsByTagName("application").item(0) as Element
 
-            manifest.addActivityOnce(
-                application,
-                "$EXTENSION_CLASSES.B9CCryptoActivity",
-                theme = "@android:style/Theme.NoTitleBar.Fullscreen",
-            )
+            // The password screen is a view the extension draws on top of the activity of the
+            // app that is in front, see B9CLockScreen, so it needs no activity of its own.
 
             // The long-press shortcut of the launcher starts this one, so it has to be exported.
             // It has no intent filter, so the launcher of the device shows no extra entry for it.
@@ -185,14 +183,6 @@ val encryptedStoragePatch = patch(
                 application,
                 "$EXTENSION_CLASSES.B9CFilePickerActivity",
                 theme = "@android:style/Theme.DeviceDefault.NoActionBar",
-            )
-
-            // The intro of the intro patch is held back while the app is locked, so it needs its
-            // activity whether or not that patch was applied.
-            manifest.addActivityOnce(
-                application,
-                "$EXTENSION_CLASSES.B9CIntroActivity",
-                theme = "@android:style/Theme.NoTitleBar.Fullscreen",
             )
 
             application.appendChild(manifest.shareProvider("$packageName.b9c.share"))
@@ -212,7 +202,8 @@ val encryptedStoragePatch = patch(
         )
 
         // The password screen and the encrypted store are installed for every app this patch is
-        // applied to: applying the patch is what turns the encryption on.
+        // applied to: applying the patch is what turns the encryption on. Nothing is started at
+        // the launch of the app, because the screen is a view, so the app starts as it always did.
         injectAtApplicationOnCreate(callWithContext("$EXTENSION_PACKAGE/B9CCrypto;->gate(Landroid/content/Context;)V"))
 
         if (encryptPreferences == true) {
