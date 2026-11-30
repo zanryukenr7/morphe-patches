@@ -48,7 +48,7 @@ in expert mode, tick the patches you want for the app you are patching.
 
 | Patch | What it does | Options |
 |---|---|---|
-| BLACK 9 CLOUD Intro Screen | The emblem, the name and the tagline on the password screen, with its background color and its tagline | introEnabled, introDurationMs, introShowTagline, introBgColor |
+| Secure Entry Screen Customization | The emblem, display name and optional tagline on the protected-entry screen, with its background color and keyboard timing | introEnabled, introDurationMs, introShowTagline, introBgColor |
 
 ### ⚙️ More patches (opt-in)
 

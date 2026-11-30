@@ -22,20 +22,19 @@ import app.morphe.patcher.patch.stringOption
 
 @Suppress("unused")
 val introScreenPatch = patch(
-    name = "BLACK 9 CLOUD Intro Screen",
-    description = "Brands the password screen with the emblem, the name and the tagline of " +
-        "BLACK 9 CLOUD, in the colors chosen here. That screen is the entry screen of an app with " +
-        "the encrypted storage patch applied; without that patch this one changes nothing " +
-        "visible.",
+    name = "Secure Entry Screen Customization",
+    description = "Customizes the protected-entry screen used with encrypted storage: its emblem, " +
+        "display name, optional tagline, background color and keyboard timing. It does not add a " +
+        "separate activity and has no visible effect unless the encrypted-storage patch is also " +
+        "applied.",
     default = false,
 ) {
     val introEnabled by booleanOption(
         key = "introEnabled",
         default = true,
         title = "Show Emblem And Name",
-        description = "Shows the emblem and the name of BLACK 9 CLOUD above the password field. " +
-            "Turn this off for a bare password screen, or when the app it is applied to must not " +
-            "show any BLACK 9 CLOUD branding.",
+        description = "Shows the configured emblem and display name above the password field. " +
+            "Turn this off for a minimal passcode screen without a logo or display name.",
     )
 
     val introDurationMs by intOption(
@@ -52,8 +51,8 @@ val introScreenPatch = patch(
         key = "introShowTagline",
         default = true,
         title = "Show Tagline",
-        description = "Shows the tagline STEALTHY \u2022 CRUEL under the name, in the accent red of " +
-            "BLACK 9 CLOUD.",
+        description = "Shows the configured secondary tagline below the display name. Turn this " +
+            "off for a more minimal protected-entry screen.",
     )
 
     val introBgColor by stringOption(

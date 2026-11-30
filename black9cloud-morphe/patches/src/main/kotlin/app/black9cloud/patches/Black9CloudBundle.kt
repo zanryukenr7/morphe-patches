@@ -27,7 +27,7 @@
  *     - Block MediaStore _data Leakage
  *     - Block Bulk MediaStore Scans
  *   Branding:
- *     - BLACK 9 CLOUD Intro Screen
+ *     - Secure Entry Screen Customization
  *
  * OPT-IN PATCHES (default OFF):
  *   - Universal Proxy
