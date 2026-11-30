@@ -766,6 +766,11 @@ public final class B9CCrypto {
         if (isGeckoProfilePath(path) || isNativeTermuxPath(path)) {
             return false;
         }
+        if (isDatabaseFile(file)) {
+            // SQLite owns its database, WAL and journal files through native file descriptors.
+            // Wrapping those bytes as an encrypted Java stream would corrupt the database.
+            return false;
+        }
         if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")
                 || path.toLowerCase(Locale.US).contains("/listening_cache/")) {
             // Pear Music's playback cache is transient media addressed outside the Java file APIs.
@@ -810,6 +815,30 @@ public final class B9CCrypto {
         return lower.contains("/files/usr/")
                 || lower.contains("/files/usr-staging/")
                 || lower.contains("/files/home/");
+    }
+
+    /** Recognizes SQLite files and journal companions without decrypting or parsing their contents. */
+    private static boolean isDatabaseFile(File file) {
+        String name = file.getName().toLowerCase(Locale.US);
+        if (name.endsWith(".db") || name.endsWith(".sqlite") || name.endsWith(".sqlite3")
+                || name.endsWith("-wal") || name.endsWith("-shm") || name.endsWith("-journal")) {
+            return true;
+        }
+        if (!file.isFile() || file.length() < 16 || isEncryptedFile(file)) {
+            return false;
+        }
+        byte[] header = new byte[16];
+        try (FileInputStream in = new FileInputStream(file)) {
+            return readFully(in, header)
+                    && header[0] == 'S' && header[1] == 'Q' && header[2] == 'L'
+                    && header[3] == 'i' && header[4] == 't' && header[5] == 'e'
+                    && header[6] == ' ' && header[7] == 'f' && header[8] == 'o'
+                    && header[9] == 'r' && header[10] == 'm' && header[11] == 'a'
+                    && header[12] == 't' && header[13] == ' ' && header[14] == '3'
+                    && header[15] == 0;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     static boolean isMediaName(String name) {
