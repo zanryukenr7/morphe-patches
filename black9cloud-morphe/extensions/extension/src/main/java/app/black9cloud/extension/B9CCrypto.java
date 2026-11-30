@@ -763,7 +763,7 @@ public final class B9CCrypto {
         // Gecko/Firefox reads its profile with native code (including SQLite). Encrypting profile
         // files via Java stream hooks or the plaintext sweep would make the browser lose/corrupt
         // history and settings, so leave that native-managed subtree untouched.
-        if (isGeckoProfilePath(path)) {
+        if (isGeckoProfilePath(path) || isNativeTermuxPath(path)) {
             return false;
         }
         if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")
@@ -797,6 +797,19 @@ public final class B9CCrypto {
         return lower.contains("/files/mozilla/")
                 || lower.contains("/files/moz_profiles/")
                 || lower.contains("/files/geckoview/");
+    }
+
+    /** True for the Termux private Linux environment, which is written by native processes. */
+    static boolean hasNativeTermuxStorage(Context context) {
+        return context != null && "com.termux".equals(context.getPackageName());
+    }
+
+    private static boolean isNativeTermuxPath(String path) {
+        if (app == null || !hasNativeTermuxStorage(app)) return false;
+        String lower = path.toLowerCase(Locale.US);
+        return lower.contains("/files/usr/")
+                || lower.contains("/files/usr-staging/")
+                || lower.contains("/files/home/");
     }
 
     static boolean isMediaName(String name) {

@@ -680,6 +680,9 @@ public class B9CSettingsActivity extends Activity {
                 if (B9CCrypto.hasNativeGeckoProfile(B9CSettingsActivity.this)) {
                     detail += " Gecko browser profile files are intentionally left untouched: native storage and SQLite are outside these hooks. This avoids corrupting browser data, but does not encrypt its history or profile.";
                 }
+                if (B9CCrypto.hasNativeTermuxStorage(B9CSettingsActivity.this)) {
+                    detail += " Termux's files/usr, files/usr-staging and files/home are intentionally left untouched because native shell processes manage them. This avoids corrupting Termux, but these paths are not encrypted by this patch.";
+                }
                 statusDetail.setText(detail);
             });
         }, "b9c-scan").start();

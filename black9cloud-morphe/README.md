@@ -195,6 +195,10 @@ The extension `app.black9cloud.extension.B9CCrypto` also offers:
   `files/moz_profiles`, `files/geckoview`) are deliberately excluded from file encryption. Gecko and
   SQLite write those files through native code; encrypting them via Java hooks could corrupt the
   profile. The menu warns that browser history and profile data are not covered.
+* For Termux (`com.termux`), its native Linux environment (`files/usr`, `files/usr-staging`, and
+  `files/home`) is deliberately excluded. Termux binaries and shell processes access these paths
+  directly; the Java hooks cannot encrypt them safely. The menu warns that these paths are not
+  covered, while preventing the unlock-time sweep from encrypting and breaking installed packages.
 * On a modern, unrooted device no other app can read the private directory of an app anyway:
   the encryption protects the data against root, ADB and backup extraction.
 
