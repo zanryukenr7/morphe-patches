@@ -129,6 +129,13 @@ with:
   holds the data decrypted, a backup can be restored after a reinstall or with a new app password.
 * **Hide / show dragon button**, and **Lock storage now**.
 
+### The emblem
+
+The emblem of the lock screen, of the menu and of the intro is copied into the app by the patch,
+and a small copy of it is carried inside the extension code itself, so the emblem shows even if
+the resource of the app cannot be read: on the black of the lock screen as the white outline, on
+a light intro screen as the black silhouette.
+
 ### The dragon button
 
 A translucent 18dp dragon at the edge of the screen while the app is unlocked. Drag it anywhere and

@@ -82,15 +82,30 @@ val introScreenPatch = patch(
 
         document("AndroidManifest.xml").use { manifest ->
             val application = manifest.getElementsByTagName("application").item(0) as Element
+            val name = "$EXTENSION_PACKAGE.B9CIntroActivity".replace('/', '.')
 
-            val activity = manifest.createElement("activity")
-            activity.setAttribute("android:name", "$EXTENSION_PACKAGE.B9CIntroActivity".replace('/', '.'))
-            activity.setAttribute("android:exported", "false")
-            activity.setAttribute(
-                "android:theme",
-                "@android:style/Theme.NoTitleBar.Fullscreen",
-            )
-            application.appendChild(activity)
+            // The encrypted storage patch declares the same activity, because the intro waits for
+            // the password when that patch is applied. Declaring it twice is not an error, but the
+            // manifest of the app reads better with one.
+            var declared = false
+            val children = application.childNodes
+            for (i in 0 until children.length) {
+                val node = children.item(i) as? Element ?: continue
+                if (node.tagName == "activity" && node.getAttribute("android:name") == name) {
+                    declared = true
+                }
+            }
+
+            if (!declared) {
+                val activity = manifest.createElement("activity")
+                activity.setAttribute("android:name", name)
+                activity.setAttribute("android:exported", "false")
+                activity.setAttribute(
+                    "android:theme",
+                    "@android:style/Theme.NoTitleBar.Fullscreen",
+                )
+                application.appendChild(activity)
+            }
         }
 
         injectAtApplicationOnCreate(callWithContext("L$EXTENSION_PACKAGE/IntroLauncher;->show(Landroid/content/Context;)V"))
