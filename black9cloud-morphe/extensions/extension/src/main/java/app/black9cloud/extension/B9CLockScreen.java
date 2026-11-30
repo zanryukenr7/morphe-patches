@@ -164,7 +164,9 @@ final class B9CLockScreen {
             int size = Math.round(104 * density);
             LinearLayout.LayoutParams emblemParams = new LinearLayout.LayoutParams(size, size);
             emblemParams.bottomMargin = dp(context, 26);
-            if (B9CEmblem.showOn(emblem, "b9c_emblem", "b9c_dragon_outline", dark)) {
+            if (B9CEmblem.showOn(emblem,
+                    dark ? "b9c_dragon_outline" : "b9c_dragon",
+                    dark ? "b9c_dragon" : "b9c_dragon_outline", dark)) {
                 column.addView(emblem, emblemParams);
             }
         }
