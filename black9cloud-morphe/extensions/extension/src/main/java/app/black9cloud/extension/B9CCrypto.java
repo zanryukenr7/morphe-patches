@@ -605,7 +605,10 @@ public final class B9CCrypto {
         if (!path.startsWith(dataDirectoryPath + "/")) {
             return false;
         }
-        if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")) {
+        if (path.contains("/b9c-share/") || path.contains("/b9c-external-cache/")
+                || path.toLowerCase(Locale.US).contains("/listening_cache/")) {
+            // Pear Music's playback cache is transient media addressed outside the Java file APIs.
+            // Do not encrypt it, even when the optional media setting is enabled.
             return false;
         }
         String name = file.getName();

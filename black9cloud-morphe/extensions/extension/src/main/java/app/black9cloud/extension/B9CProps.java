@@ -4,6 +4,8 @@ import android.content.Context;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 /**
@@ -23,7 +25,8 @@ final class B9CProps {
     static Properties read(Context context, String fileName) {
         try (InputStream stream = context.getAssets().open(fileName)) {
             Properties properties = new Properties();
-            properties.load(stream);
+            // Properties.load(InputStream) assumes ISO-8859-1; patch assets are UTF-8.
+            properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
             return properties;
         } catch (IOException e) {
             return null;

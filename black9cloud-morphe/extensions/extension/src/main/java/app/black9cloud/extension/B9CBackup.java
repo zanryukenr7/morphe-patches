@@ -131,7 +131,11 @@ public final class B9CBackup {
             File filesDirectory = new File(dataDirectory, DIRECTORY_FILES);
             if (filesDirectory.isDirectory()) {
                 for (File file : collectFiles(filesDirectory, filesDirectory)) {
-                    if (only != null && !only.contains(relativeName(filesDirectory, file))) {
+                    String relative = relativeName(filesDirectory, file);
+                    if (isTransientPlaybackCache(relative)) {
+                        continue;
+                    }
+                    if (only != null && !only.contains(relative)) {
                         continue;
                     }
                     boolean encrypted = B9CCrypto.isEncryptedFile(file);
@@ -177,7 +181,11 @@ public final class B9CBackup {
             File filesDirectory = new File(dataDirectory, DIRECTORY_FILES);
             if (filesDirectory.isDirectory()) {
                 for (File file : collectFiles(filesDirectory, filesDirectory)) {
-                    zip.putNextEntry(new ZipEntry(DIRECTORY_FILES + "/" + relativeName(filesDirectory, file)));
+                    String relative = relativeName(filesDirectory, file);
+                    if (isTransientPlaybackCache(relative)) {
+                        continue;
+                    }
+                    zip.putNextEntry(new ZipEntry(DIRECTORY_FILES + "/" + relative));
                     try (InputStream in = new BufferedInputStream(B9CCrypto.openFileStream(file))) {
                         copy(in, zip);
                     }
@@ -703,6 +711,13 @@ public final class B9CBackup {
             throw new IOException("A file is outside the directory of the backup");
         }
         return filePath.substring(rootPath.length() + 1).replace(File.separatorChar, '/');
+    }
+
+    /** Pear Music's listening cache is transient and some versions write it through native I/O. */
+    private static boolean isTransientPlaybackCache(String relativePath) {
+        String normalized = relativePath.replace('\\', '/').toLowerCase(java.util.Locale.US);
+        return normalized.startsWith("listening_cache/")
+                || normalized.contains("/listening_cache/");
     }
 
     private static void copy(InputStream in, OutputStream out) throws IOException {
