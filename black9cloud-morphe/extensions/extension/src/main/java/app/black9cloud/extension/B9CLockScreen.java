@@ -148,7 +148,7 @@ final class B9CLockScreen {
         Context context = activity;
         java.util.Properties branding = B9CProps.read(context, "b9c_intro.properties");
         int background = backgroundColor(branding);
-        int density = context.getResources().getDisplayMetrics().density;
+        float density = context.getResources().getDisplayMetrics().density;
         int padding = dp(context, 28);
 
         LinearLayout column = new LinearLayout(context);
@@ -202,7 +202,7 @@ final class B9CLockScreen {
         TextView unlock = label(context, state.firstLaunch ? "SET PASSWORD" : "UNLOCK", ink, 13f, 0.3f, dp(context, 30));
         unlock.setGravity(Gravity.CENTER);
         unlock.setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 12));
-        unlock.setBackgroundResource(pill(context));
+        unlock.setBackground(pill(context));
         unlock.setClickable(true);
         unlock.setFocusable(true);
         LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
@@ -220,7 +220,7 @@ final class B9CLockScreen {
             view.setAlpha(event.getAction() == MotionEvent.ACTION_DOWN ? 0.6f : 1f);
             return false;
         });
-        View.OnEditorActionListener done = (view, actionId, event) -> {
+        TextView.OnEditorActionListener done = (view, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_DONE) {
                 controller.submit();
                 return true;
