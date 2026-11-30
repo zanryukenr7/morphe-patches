@@ -156,14 +156,12 @@ val encryptedStoragePatch = patch(
         // The emblem of the lock screen and the menu, and the dragon of the button, ship inside
         // the patches file and are copied into the app.
         B9CResources.copyToApp("b9c/drawable", "b9c_emblem.png", "res/drawable/b9c_emblem.png")
-        if (overlayButton == true) {
-            B9CResources.copyToApp("b9c/drawable", "b9c_dragon.png", "res/drawable/b9c_dragon.png")
-            B9CResources.copyToApp(
-                "b9c/drawable",
-                "b9c_dragon_outline.png",
-                "res/drawable/b9c_dragon_outline.png",
-            )
-        }
+        B9CResources.copyToApp("b9c/drawable", "b9c_dragon.png", "res/drawable/b9c_dragon.png")
+        B9CResources.copyToApp(
+            "b9c/drawable",
+            "b9c_dragon_outline.png",
+            "res/drawable/b9c_dragon_outline.png",
+        )
 
         document("AndroidManifest.xml").use { manifest ->
             val application = manifest.getElementsByTagName("application").item(0) as Element

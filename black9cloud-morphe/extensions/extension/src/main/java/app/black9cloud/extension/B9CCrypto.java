@@ -196,11 +196,20 @@ public final class B9CCrypto {
             intent.setAction(Intent.ACTION_MAIN);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
-            int icon = resourceId(application, "b9c_dragon", android.R.drawable.ic_secure);
+            int icon = resourceId(application, "b9c_dragon", 0);
+            Icon image;
+            Bitmap emblem = icon == 0 ? B9CEmblem.white() : null;
+            if (icon != 0) {
+                image = Icon.createWithResource(application, icon);
+            } else if (emblem != null) {
+                image = Icon.createWithBitmap(emblem);
+            } else {
+                image = Icon.createWithResource(application, android.R.drawable.ic_secure);
+            }
             ShortcutInfo shortcut = new ShortcutInfo.Builder(application, "b9c_menu")
                     .setShortLabel("B9C menu")
-                    .setLongLabel("BLACK 9 CLOUD: backup, export, lock")
-                    .setIcon(Icon.createWithResource(application, icon))
+                    .setLongLabel("BLACK 9 CLOUD: backup, export and lock")
+                    .setIcon(image)
                     .setIntent(intent)
                     .build();
 
