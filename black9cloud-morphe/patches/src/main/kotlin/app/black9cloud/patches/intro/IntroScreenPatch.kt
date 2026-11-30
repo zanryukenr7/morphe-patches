@@ -23,17 +23,19 @@ import app.morphe.patcher.patch.stringOption
 @Suppress("unused")
 val introScreenPatch = patch(
     name = "BLACK 9 CLOUD Intro Screen",
-    description = "The emblem, the name and the tagline of BLACK 9 CLOUD on the password screen, " +
-        "with the background color and the tagline chosen here. The password screen is the entry " +
-        "screen of an app with the encrypted storage patch applied.",
+    description = "Brands the password screen with the emblem, the name and the tagline of " +
+        "BLACK 9 CLOUD, in the colors chosen here. That screen is the entry screen of an app with " +
+        "the encrypted storage patch applied; without that patch this one changes nothing " +
+        "visible.",
     default = false,
 ) {
     val introEnabled by booleanOption(
         key = "introEnabled",
         default = true,
         title = "Show Emblem And Name",
-        description = "Show the emblem and the name of BLACK 9 CLOUD above the password field. " +
-            "Turn this off for a password screen with the field alone.",
+        description = "Shows the emblem and the name of BLACK 9 CLOUD above the password field. " +
+            "Turn this off for a bare password screen, or when the app it is applied to must not " +
+            "show any BLACK 9 CLOUD branding.",
     )
 
     val introDurationMs by intOption(
@@ -41,7 +43,8 @@ val introScreenPatch = patch(
         default = 250,
         title = "Keyboard Delay (ms)",
         description = "How long after the password screen appears the keyboard opens, from 0 to " +
-            "2000 milliseconds.",
+            "2000 milliseconds. 250 ms is enough to see the emblem before the keyboard covers it; " +
+            "0 opens it at once.",
         validator = { it == null || it in 0..2000 },
     )
 
@@ -49,15 +52,17 @@ val introScreenPatch = patch(
         key = "introShowTagline",
         default = true,
         title = "Show Tagline",
-        description = "Show the tagline under the name.",
+        description = "Shows the tagline STEALTHY \u2022 CRUEL under the name, in the accent red of " +
+            "BLACK 9 CLOUD.",
     )
 
     val introBgColor by stringOption(
         key = "introBgColor",
         default = "#000000",
         title = "Background Color",
-        description = "Background color of the password screen, such as #000000 for the black of " +
-            "an AMOLED display or #FFFFFF for white.",
+        description = "Background color of the password screen, as a hex value. #000000 is the " +
+            "pure black of an AMOLED display, #FFFFFF is white; the emblem, the text and the " +
+            "hairline switch between white and black on their own, so both stay readable.",
     )
 
     execute {

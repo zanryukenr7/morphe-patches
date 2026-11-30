@@ -57,12 +57,13 @@ private const val STRING = "Ljava/lang/String;"
 val encryptedStoragePatch = patch(
     name = "Embedded Encrypted Storage (Beta)",
     description =
-        "Asks for a password when the app starts, and stores the preferences and the files of " +
-            "the app AES-256-GCM encrypted, without a change in the app and without touching its " +
-            "icon or its name. The data can be exported as an encrypted .b9c archive, shared, or " +
-            "exported in plain text after the password is entered again (long-press the app icon, " +
-            "\"B9C menu\", or tap the dragon button). Opt-in and per-app. If the password is " +
-            "lost, the data is lost. SQLite databases are not encrypted.",
+        "Encrypts the data of this app at rest with AES-256-GCM and protects it with a master " +
+            "password. The password screen is the entry screen of the app: the emblem, the name, " +
+            "the password. Preferences, internal files, Java file streams and RandomAccessFile " +
+            "content are encrypted transparently, without a change in the app, and the data can be " +
+            "exported as an encrypted .b9c archive, shared, or exported in plain text after the " +
+            "password is entered again. Opt-in and per-app: a lost password means lost data. " +
+            "SQLite databases are not encrypted.",
     default = false,
 ) {
     extendWith("extensions/b9c.mpe")
@@ -71,84 +72,99 @@ val encryptedStoragePatch = patch(
         key = "encryptPreferences",
         default = true,
         title = "Encrypt Preferences",
-        description = "Store the SharedPreferences of the app encrypted. Turn this off if an app " +
-            "misbehaves, and its preferences are stored as they are.",
+        description = "Stores every value the app saves with SharedPreferences AES-256-GCM " +
+            "encrypted, inside the preferences file of the app. Values written before the patch, " +
+            "or while the app is locked, stay readable and are encrypted at the next unlock. " +
+            "Leave this on; turn it off only for an app that loses its settings.",
     )
 
     val encryptAppFiles by booleanOption(
         key = "encryptAppFiles",
         default = true,
-        title = "Encrypt App Files",
-        description = "Store the files the app writes with openFileOutput encrypted, and decrypt " +
-            "them when the app reads them with openFileInput.",
+        title = "Encrypt Internal Files",
+        description = "Encrypts the files the app writes with openFileOutput() and decrypts them " +
+            "when it reads them with openFileInput(). File.length() reports the size of the " +
+            "decrypted content, so the app notices nothing. Leave this on; turn it off only for an " +
+            "app that cannot find its saved files.",
     )
 
     val encryptJavaStreams by booleanOption(
         key = "encryptJavaStreams",
         default = true,
         title = "Encrypt Java File Streams",
-        description = "Also encrypt the files the app writes with FileOutputStream, FileWriter, " +
-            "PrintWriter, PrintStream and RandomAccessFile, and decrypt the ones it reads with " +
-            "FileInputStream, FileReader and RandomAccessFile. Turn this off if an app loses its " +
-            "saved files.",
+        description = "Extends the encryption to the streams most libraries use: " +
+            "FileOutputStream, FileInputStream, FileReader, FileWriter, PrintWriter, PrintStream, " +
+            "RandomAccessFile and java.nio.file.Files. The app still receives the classes it asked " +
+            "for, so nothing in it changes. Leave this on; turn it off only for an app that loses " +
+            "files a native library writes.",
     )
 
     val rerouteExternalStorage by booleanOption(
         key = "rerouteExternalStorage",
         default = true,
-        title = "Keep External Files Inside The App",
-        description = "Store the files the app writes to the shared storage (getExternalFilesDir, " +
-            "the SD card) inside the private directory of the app instead, where they are " +
-            "encrypted and no other app can read them.",
+        title = "Isolate External Storage",
+        description = "Redirects getExternalFilesDir(), getExternalCacheDir() and the storage " +
+            "paths of Environment into the private directory of the app, where the files are " +
+            "encrypted and no other app, file manager or PC can read them. Turn this off only for " +
+            "an app that must genuinely export a file to the shared storage.",
     )
 
     val encryptMedia by booleanOption(
         key = "encryptMedia",
         default = false,
-        title = "Encrypt Media Files Too",
-        description = "Encrypt images, audio and video the app stores. Players and viewers open " +
-            "such files by path, which this patch cannot decrypt, so leave this off unless the " +
-            "app reads its media itself.",
+        title = "Include Media Files",
+        description = "Also encrypts images, audio, video and PDF files the app stores. Off by " +
+            "default on purpose: players and image viewers open media by path through native " +
+            "code, which this patch cannot decrypt, so turning this on can break playback. Turn it " +
+            "on only for an app that reads its media itself.",
     )
 
     val overlayButton by booleanOption(
         key = "overlayButton",
         default = true,
-        title = "Dragon Button",
-        description = "Draw a small dragon button on top of the app that opens the BLACK 9 CLOUD " +
-            "menu. Drag it to move it, double tap it to lock the app now. It can be hidden from " +
-            "the menu.",
+        title = "Dragon Quick-Access Button",
+        description = "Draws a dragon button on the edge of the screen while the app is unlocked. " +
+            "Tap it to open the BLACK 9 CLOUD menu, double tap it to lock the app at once, drag it " +
+            "to move it: it snaps to the nearest edge and remembers where it was. It can be hidden " +
+            "from that menu. It is the only way to reach the menu on a launcher without shortcut " +
+            "support, so leave it on.",
     )
 
     val addSettingsShortcut by booleanOption(
         key = "addSettingsShortcut",
         default = true,
-        title = "Add Settings Shortcut",
-        description = "Add a \"B9C menu\" shortcut to the long-press menu of the app icon, for the " +
-            "encrypted backup, the exports and the lock. Needs a launcher with shortcut support.",
+        title = "Add Launcher Shortcut",
+        description = "Adds a \"B9C menu\" entry to the long-press menu of the app icon, for the " +
+            "encrypted backup, the exports, the share options and the lock. The icon and the name " +
+            "of the app are not touched. Needs a launcher with dynamic shortcut support; the " +
+            "dragon button works everywhere.",
     )
 
     val cryptoAutoLock by booleanOption(
         key = "cryptoAutoLock",
         default = false,
-        title = "Auto-Lock On Background",
-        description = "Lock the app and ask for the password again when it returns from the " +
-            "background after the configured time.",
+        title = "Automatic Lock",
+        description = "Locks the app and erases the key from memory when it returns from the " +
+            "background after the delay set below. The password is asked again before anything of " +
+            "the app is reachable. Turn this on for an app whose data must not be readable off a " +
+            "phone that is already unlocked.",
     )
 
     val cryptoAutoLockMinutes by intOption(
         key = "cryptoAutoLockMinutes",
         default = 5,
-        title = "Auto-Lock Minutes",
-        description = "Minutes in the background before the app locks again.",
+        title = "Automatic Lock Delay",
+        description = "Minutes the app may stay in the background before it locks again, from 1 " +
+            "to 1440. Only used when Automatic Lock is on.",
         validator = { it == null || it in 1..1440 },
     )
 
     val cryptoMaxWrongAttempts by intOption(
         key = "cryptoMaxWrongAttempts",
         default = 10,
-        title = "Max Wrong Attempts",
-        description = "Wrong password attempts before the app exits.",
+        title = "Maximum Unlock Attempts",
+        description = "Wrong password attempts before the app closes itself, from 1 to 100. There " +
+            "is no way to reset the password: it is the only key to the data.",
         validator = { it == null || it in 1..100 },
     )
 

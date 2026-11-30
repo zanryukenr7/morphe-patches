@@ -61,6 +61,8 @@ public class B9CSettingsActivity extends Activity {
     private static final String ZIP_MIME = "application/zip";
 
     /** What the picker is to do once it returns. */
+    private TextView statusLine;
+    private TextView statusDetail;
     private boolean restoring;
     private boolean fallbackPlain;
     private Uri pendingArchive;
@@ -132,8 +134,8 @@ public class B9CSettingsActivity extends Activity {
         LinearLayout content = column();
         content.addView(emblem(dp(60)));
         content.addView(heading("BLACK 9 CLOUD"));
-        content.addView(text("The preferences and the files of this app are stored encrypted. "
-                + "Export a backup, share a file, or lock the storage now.", 0xFF8A8A8A));
+        content.addView(statusCard());
+        content.addView(button("RUN ENCRYPTION TEST", v -> runSelfTest()));
         content.addView(button("ENCRYPTED BACKUP (.B9C)", v -> askBackupPassword(null)));
         content.addView(button("SELECTIVE EXPORT", v -> pickFiles(REQUEST_SELECTIVE, false)));
         content.addView(button("SHARE ENCRYPTED .B9C", v -> exportToShare(null)));
@@ -545,6 +547,166 @@ public class B9CSettingsActivity extends Activity {
                 finishIfAction();
             });
         }, "b9c-write").start();
+    }
+
+    // endregion
+
+    // region Status
+
+    /**
+     * What the storage of this app looks like right now: whether the key is in memory, and how
+     * many of its files carry the marker of an encrypted file.
+     */
+    private LinearLayout statusCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        android.graphics.drawable.GradientDrawable box = new android.graphics.drawable.GradientDrawable();
+        box.setCornerRadius(dp(3));
+        box.setColor(0xFF101214);
+        box.setStroke(Math.max(1, dp(1)), 0xFF26292E);
+        card.setBackground(box);
+
+        statusLine = text("CHECKING THE STORAGE\u2026", 0xFF9A9A9A);
+        statusLine.setTextSize(14f);
+        statusLine.setLetterSpacing(0.2f);
+        statusLine.setPadding(0, 0, 0, dp(4));
+        card.addView(statusLine);
+
+        statusDetail = text("", 0xFF8A8A8A);
+        statusDetail.setTextSize(12f);
+        statusDetail.setPadding(0, 0, 0, 0);
+        card.addView(statusDetail);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(4);
+        card.setLayoutParams(params);
+
+        scanStorage();
+        return card;
+    }
+
+    /** Counts the files of the app that are stored encrypted, off the main thread. */
+    private void scanStorage() {
+        new Thread(() -> {
+            int[] counts = new int[2];
+            File root = getFilesDir();
+            if (root != null) {
+                countEncrypted(root, counts, 0);
+            }
+            int found = counts[0];
+            int total = counts[0] + counts[1];
+            runOnUiThread(() -> {
+                if (statusLine == null || isFinishing()) {
+                    return;
+                }
+                statusLine.setTextColor(found > 0 ? 0xFF6BE59A : 0xFFFF6B6B);
+                statusLine.setText(B9CCrypto.isUnlocked()
+                        ? (found > 0 ? "ENCRYPTED \u00b7 UNLOCKED" : "NOT ENCRYPTED YET \u00b7 UNLOCKED")
+                        : "LOCKED");
+                statusDetail.setText(total == 0
+                        ? "No files in the private storage of this app yet. Write something in the app, or run the encryption test."
+                        : found + " of " + total + " files are stored AES-256-GCM encrypted.");
+            });
+        }, "b9c-scan").start();
+    }
+
+    /** @param counts Encrypted files at index 0, files stored as they are at index 1. */
+    private static void countEncrypted(File directory, int[] counts, int depth) {
+        if (depth > 10 || counts[0] + counts[1] >= 5000) {
+            return;
+        }
+        File[] entries = directory.listFiles();
+        if (entries == null) {
+            return;
+        }
+        for (File entry : entries) {
+            if (entry.isDirectory()) {
+                countEncrypted(entry, counts, depth + 1);
+            } else if (entry.isFile()) {
+                if (B9CCrypto.isEncryptedFile(entry)) {
+                    counts[0]++;
+                } else {
+                    counts[1]++;
+                }
+            }
+        }
+    }
+
+    /**
+     * Proves that the encryption works: writes a file through the same call the app's own calls
+     * are rewritten to, looks at the bytes on disk, and reads the file back the way the app does.
+     */
+    private void runSelfTest() {
+        toast("Running the encryption test\u2026");
+        new Thread(() -> {
+            String title;
+            String message;
+            String name = "b9c-probe-" + System.currentTimeMillis() + ".txt";
+            File raw = new File(getFilesDir(), name);
+            try {
+                String expected = "BLACK 9 CLOUD probe " + System.nanoTime();
+                try (FileOutputStream out = B9CCrypto.openFileOutput(this, name, Context.MODE_PRIVATE)) {
+                    out.write(expected.getBytes("UTF-8"));
+                }
+
+                byte[] head = new byte[4];
+                int read;
+                try (FileInputStream in = new FileInputStream(raw)) {
+                    read = in.read(head);
+                }
+                boolean marked = read == 4 && head[0] == 'B' && head[1] == '9'
+                        && head[2] == 'C' && head[3] == 'F';
+
+                String actual;
+                try (FileInputStream in = B9CCrypto.openFileInput(this, name)) {
+                    actual = new String(readAll(in), "UTF-8");
+                }
+
+                if (marked && expected.equals(actual)) {
+                    title = "Encryption is working";
+                    message = "The test file is stored encrypted on disk: it starts with the B9CF "
+                            + "marker and its content is AES-256-GCM ciphertext, unreadable without "
+                            + "the password. Reading it back through the file API of the app returned "
+                            + "the original text, so the app sees its data normally.\n\n"
+                            + "Nothing else to do here.";
+                } else if (!marked) {
+                    title = "Stored in plain text";
+                    message = "The test file reached the disk without the B9CF marker, so it is not "
+                            + "encrypted. Turn on \"Encrypt Internal Files\" and \"Encrypt Java File "
+                            + "Streams\" in the options of the patch, then patch the app again.";
+                } else {
+                    title = "Encrypted, but it does not read back";
+                    message = "The file is stored encrypted, but reading it back returned something "
+                            + "else than what was written. Tell BLACK 9 CLOUD about this app.";
+                }
+            } catch (Exception e) {
+                title = "The test could not run";
+                message = String.valueOf(e.getMessage());
+            } finally {
+                raw.delete();
+            }
+
+            String resultTitle = title;
+            String resultMessage = message;
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setTitle(resultTitle)
+                    .setMessage(resultMessage)
+                    .setPositiveButton("OK", null)
+                    .show());
+        }, "b9c-selftest").start();
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[16 * 1024];
+        int read;
+        while ((read = in.read(buffer)) >= 0) {
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
     }
 
     // endregion

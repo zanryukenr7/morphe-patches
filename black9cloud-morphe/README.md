@@ -150,10 +150,16 @@ a light intro screen as the black silhouette.
 
 ### The dragon button
 
-A translucent 18dp dragon at the edge of the screen while the app is unlocked. Drag it anywhere and
-it snaps to the nearest edge when let go; it is half transparent and turns opaque while it is
+A 46dp dark disc with a light ring and a 26dp dragon in it, at an edge of the screen while the app
+is unlocked, so it reads on a dark app and on a light one alike. Drag it anywhere and it snaps to
+the nearest edge when let go; it is slightly translucent and turns fully opaque while it is
 touched; a tap opens the menu, a double tap locks the app now. It remembers its place, and it can
 be hidden from the menu.
+
+The menu also tells whether the encryption is doing anything: a status card counts the files of the
+app that carry the marker of an encrypted file, and **Run Encryption Test** writes a probe file
+through the very call the app's own calls are rewritten to, looks at the bytes on disk and reads
+the file back, then reports whether it is stored encrypted.
 
 On the first launch the app asks for the master password (twice, at least 6 characters), then
 for it on every launch. After the configured number of wrong attempts the app exits.

@@ -37,7 +37,11 @@ final class B9COverlay {
     private static final String KEY_EDGE = "edge";
     private static final String KEY_Y = "y";
 
-    private static final float IDLE_ALPHA = 0.5f;
+    /** The button and the dragon in dp: large enough to find and to hit, small enough to ignore. */
+    private static final int SIZE_DP = 46;
+    private static final int IMAGE_DP = 26;
+
+    private static final float IDLE_ALPHA = 0.92f;
     private static final float ACTIVE_ALPHA = 1f;
     private static final int TOUCH_SLOP = 8;
 
@@ -66,21 +70,24 @@ final class B9COverlay {
         }
         detach(attached.get());
 
-        ViewGroup content = activity.findViewById(android.R.id.content);
-        if (!(content instanceof FrameLayout)) {
+        ViewGroup content = contentParent(activity);
+        if (content == null) {
             return;
         }
 
         float density = activity.getResources().getDisplayMetrics().density;
-        int size = Math.round(32 * density);
-        int image = Math.round(18 * density);
+        int size = Math.round(SIZE_DP * density);
+        int image = Math.round(IMAGE_DP * density);
 
         FrameLayout frame = new FrameLayout(activity);
         GradientDrawable background = new GradientDrawable();
         background.setShape(GradientDrawable.OVAL);
-        background.setColor(Color.argb(150, 0, 0, 0));
+        background.setColor(Color.argb(235, 12, 12, 14));
+        // A light ring, so the button reads on a dark app and on a light one alike.
+        background.setStroke(Math.max(1, Math.round(density)), Color.argb(230, 255, 255, 255));
         frame.setBackground(background);
         frame.setAlpha(IDLE_ALPHA);
+        frame.setElevation(8f * density);
         frame.setClickable(true);
         frame.setFocusable(false);
 
@@ -143,6 +150,23 @@ final class B9COverlay {
         if (hidden) {
             dismissMenu();
         }
+    }
+
+    /** @return The view group that covers the whole window of the activity. */
+    private static ViewGroup contentParent(Activity activity) {
+        try {
+            View content = activity.findViewById(android.R.id.content);
+            if (content instanceof FrameLayout) {
+                return (ViewGroup) content;
+            }
+            View decor = activity.getWindow().getDecorView();
+            if (decor instanceof FrameLayout) {
+                return (ViewGroup) decor;
+            }
+        } catch (Exception ignored) {
+            // No window yet.
+        }
+        return null;
     }
 
     private static SharedPreferences preferences(Context context) {

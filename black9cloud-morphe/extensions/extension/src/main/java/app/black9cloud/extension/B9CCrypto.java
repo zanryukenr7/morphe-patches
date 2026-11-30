@@ -1474,6 +1474,8 @@ public final class B9CCrypto {
             // the activity as soon as it starts, before it draws anything else.
             if (!isUnlocked()) {
                 B9CLockScreen.attach(activity);
+            } else {
+                B9COverlay.attach(activity);
             }
         }
 
