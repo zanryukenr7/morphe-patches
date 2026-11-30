@@ -88,8 +88,9 @@ val encryptedStoragePatch = patch(
         default = true,
         title = "Encrypt Java File Streams",
         description = "Also encrypt the files the app writes with FileOutputStream, FileWriter, " +
-            "PrintWriter and PrintStream, and decrypt the ones it reads with FileInputStream " +
-            "and FileReader. Turn this off if an app loses its saved files.",
+            "PrintWriter, PrintStream and RandomAccessFile, and decrypt the ones it reads with " +
+            "FileInputStream, FileReader and RandomAccessFile. Turn this off if an app loses its " +
+            "saved files.",
     )
 
     val rerouteExternalStorage by booleanOption(
@@ -322,6 +323,12 @@ val encryptedStoragePatch = patch(
                 parameterTypes = setOf(listOf(FILE), listOf(FILE, STRING), listOf(STRING), listOf(STRING, STRING)),
             )
 
+            val randomAccess = replaceConstructorCalls(
+                type = "Ljava/io/RandomAccessFile;",
+                replacement = "$EXTENSION_PACKAGE/B9CRandomAccessFile;",
+                parameterTypes = setOf(listOf(FILE, STRING), listOf(STRING, STRING)),
+            )
+
             val newOutput = replaceStaticCalls(
                 ownerType = FILES,
                 methodName = "newOutputStream",
@@ -343,7 +350,7 @@ val encryptedStoragePatch = patch(
             b9cLogger.info(
                 "[B9C] Routed $output FileOutputStream, $input FileInputStream, $readers FileReader, " +
                     "$writers FileWriter, $printWriters PrintWriter, $printStreams PrintStream, " +
-                    "$newOutput Files.newOutputStream and " +
+                    "$randomAccess RandomAccessFile, $newOutput Files.newOutputStream and " +
                     "$newInput Files.newInputStream constructions through the encrypted store",
             )
         }
