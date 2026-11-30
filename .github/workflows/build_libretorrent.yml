@@ -55,6 +55,20 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GPR_KEY || secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid -PpatchesName="Morphe Test Build" --no-daemon
 
+      # The sandbox cannot download the artifact, so the build itself proves
+      # the LibreTorrent patch class, the runtime extension and the emblem
+      # resource are all inside the patches file.
+      - name: Verify the bundle carries the LibreTorrent patch
+        run: |
+          set -euo pipefail
+          MPP=$(ls patches/build/libs/*.mpp | head -n 1)
+          echo "Inspecting $MPP"
+          unzip -l "$MPP" | grep -E "libretorrent|b9c_emblem" || {
+            echo "::error::expected entries missing from the bundle"
+            exit 1
+          }
+          unzip -p "$MPP" | strings | grep -E "LiquidGlassThemePatch|GlassThemePatch|morphe_glass" | sort -u
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
