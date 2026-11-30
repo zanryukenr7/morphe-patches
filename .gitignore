@@ -39,3 +39,6 @@ google-services.json
 
 # NPM modules
 node_modules/
+
+# Raw uploads of the user (scratch)
+/incoming/
