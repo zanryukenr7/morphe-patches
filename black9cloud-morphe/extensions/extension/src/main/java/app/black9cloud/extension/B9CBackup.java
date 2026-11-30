@@ -139,6 +139,10 @@ public final class B9CBackup {
                     zip.putNextEntry(new ZipEntry(directory + "/" + relativeName(filesDirectory, file)));
                     try (InputStream in = new BufferedInputStream(B9CCrypto.openFileStream(file))) {
                         copy(in, zip);
+                    } catch (IOException e) {
+                        throw new IOException("Could not read or authenticate app file: "
+                                + DIRECTORY_FILES + "/" + relativeName(filesDirectory, file)
+                                + ". Existing app data was not changed; keep it intact and report this file.", e);
                     }
                     zip.closeEntry();
                 }
