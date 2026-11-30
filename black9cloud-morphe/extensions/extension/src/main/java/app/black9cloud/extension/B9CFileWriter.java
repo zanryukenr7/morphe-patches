@@ -17,12 +17,20 @@ public final class B9CFileWriter extends FileWriter {
     /** Null when the writes go to the superclass as they are: a file stored plain. */
     private final Writer out;
 
+    /** The throwaway file the superclass opened instead of the file, or null. */
+    private final File discard;
+
     public B9CFileWriter(File file) throws IOException {
         this(file, false);
     }
 
     public B9CFileWriter(File file, boolean append) throws IOException {
-        super(B9CFileStreams.targetFor(file, append), append);
+        this(file, append, B9CFileStreams.discardTargetFor(file));
+    }
+
+    private B9CFileWriter(File file, boolean append, File discard) throws IOException {
+        super(B9CFileStreams.targetFor(file, discard), append);
+        this.discard = discard;
         OutputStream encrypted = B9CFileStreams.outputFor(file, append);
         out = encrypted == null ? null : new OutputStreamWriter(encrypted);
     }
@@ -118,18 +126,22 @@ public final class B9CFileWriter extends FileWriter {
 
     @Override
     public void close() throws IOException {
-        if (out != null) {
-            try {
-                out.close();
-            } finally {
+        try {
+            if (out != null) {
                 try {
-                    super.close();
-                } catch (IOException ignored) {
-                    // The descriptor of the superclass is not used.
+                    out.close();
+                } finally {
+                    try {
+                        super.close();
+                    } catch (IOException ignored) {
+                        // The descriptor of the superclass is not used.
+                    }
                 }
+            } else {
+                super.close();
             }
-        } else {
-            super.close();
+        } finally {
+            B9CFileStreams.deleteDiscard(discard);
         }
     }
 }

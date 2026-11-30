@@ -96,24 +96,34 @@ final class B9CShare {
         return directory;
     }
 
-    /** @return A new, empty file in the share directory with the given name. */
+    /**
+     * @return A new, empty file in the share directory with the given name. It is marked to be
+     *         deleted within the hour right away, so a cleanup that runs before the caller sets
+     *         the real lifetime cannot take it away.
+     */
     static File newShareFile(Context context, String name) throws IOException {
         String unique = System.currentTimeMillis() + "-" + name.replaceAll("[^A-Za-z0-9._-]", "_");
         File file = new File(shareDirectory(context), unique);
         try (OutputStream out = new FileOutputStream(file)) {
             // Created empty.
         }
+        writeLifetime(file, System.currentTimeMillis() + BACKUP_MILLIS);
         return file;
     }
 
     /** Marks the file for deletion after [millis], also when the app is killed before. */
     static void expire(File file, long millis) {
+        writeLifetime(file, System.currentTimeMillis() + millis);
+        new Handler(Looper.getMainLooper()).postDelayed(() -> delete(file), millis);
+    }
+
+    private static void writeLifetime(File file, long until) {
         try (FileOutputStream out = new FileOutputStream(file.getAbsolutePath() + ".expires")) {
-            out.write(String.valueOf(System.currentTimeMillis() + millis).getBytes("UTF-8"));
+            out.write(String.valueOf(until).getBytes("UTF-8"));
         } catch (IOException ignored) {
             // The cleanup on the next launch will not know when to delete it. Delete it now then.
+            delete(file);
         }
-        new Handler(Looper.getMainLooper()).postDelayed(() -> delete(file), millis);
     }
 
     /** Deletes the shared files whose time is over. Called before every share. */

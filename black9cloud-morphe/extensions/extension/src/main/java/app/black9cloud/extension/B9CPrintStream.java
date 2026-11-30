@@ -1,7 +1,6 @@
 package app.black9cloud.extension;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
@@ -30,6 +29,6 @@ public final class B9CPrintStream extends PrintStream {
 
     private static OutputStream output(File file) throws IOException {
         OutputStream encrypted = B9CFileStreams.outputFor(file, false);
-        return encrypted != null ? encrypted : new FileOutputStream(B9CFileStreams.targetFor(file, false));
+        return encrypted != null ? encrypted : B9CFileStreams.rawOutput(file, false);
     }
 }

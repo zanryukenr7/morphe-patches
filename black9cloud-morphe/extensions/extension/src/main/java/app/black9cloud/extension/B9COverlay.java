@@ -85,11 +85,9 @@ final class B9COverlay {
         frame.setFocusable(false);
 
         ImageView dragon = new ImageView(activity);
-        int drawable = B9CCrypto.resourceId(activity, "b9c_dragon_outline", 0);
-        if (drawable == 0) {
-            drawable = B9CCrypto.resourceId(activity, "b9c_dragon", android.R.drawable.ic_secure);
+        if (!B9CEmblem.showOn(dragon, "b9c_dragon_outline", "b9c_dragon", true)) {
+            dragon.setImageResource(android.R.drawable.ic_secure);
         }
-        dragon.setImageResource(drawable);
         dragon.setAdjustViewBounds(true);
         dragon.setColorFilter(Color.WHITE);
         frame.addView(dragon, new FrameLayout.LayoutParams(image, image, Gravity.CENTER));

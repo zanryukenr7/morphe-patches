@@ -28,11 +28,10 @@ public final class B9CFileStreams {
     }
 
     /**
-     * The file the stream constructor of the superclass opens: the file itself, or a throwaway
-     * file when the content of the file must not be touched, which is the case for an encrypted
-     * file the app writes while it is locked.
+     * @return The throwaway file a write goes to while the app is locked, so that the content of
+     *         an encrypted file is not destroyed, or null when the file itself is to be opened.
      */
-    static File targetFor(File file, boolean append) {
+    static File discardTargetFor(File file) {
         try {
             if (B9CCrypto.shouldEncrypt(file) && !B9CCrypto.isUnlocked()
                     && file.isFile() && file.length() > 0 && B9CCrypto.isEncryptedFile(file)) {
@@ -41,7 +40,32 @@ public final class B9CFileStreams {
         } catch (IOException ignored) {
             // Open the file itself then.
         }
-        return file;
+        return null;
+    }
+
+    /** @return The file the constructor of the superclass of a replacement stream opens. */
+    static File targetFor(File file, File discard) {
+        return discard == null ? file : discard;
+    }
+
+    /** Deletes the throwaway file of a write that went nowhere, if there is one. */
+    static void deleteDiscard(File discard) {
+        if (discard != null) {
+            discard.delete();
+        }
+    }
+
+    /**
+     * @return A stream on the file as it is on disk, or on a throwaway file that is deleted when
+     *         the stream is closed, which is what a write to an encrypted file is while the app is
+     *         locked.
+     */
+    static OutputStream rawOutput(File file, boolean append) throws IOException {
+        File discard = discardTargetFor(file);
+        if (discard == null) {
+            return new FileOutputStream(file, append);
+        }
+        return new B9CCrypto.DiscardFileOutputStream(discard);
     }
 
     /**
@@ -68,7 +92,7 @@ public final class B9CFileStreams {
     static Writer writerFor(File file, boolean append, String charsetName) throws IOException {
         OutputStream out = outputFor(file, append);
         if (out == null) {
-            out = new FileOutputStream(targetFor(file, append), append);
+            out = rawOutput(file, append);
         }
         if (charsetName == null) {
             return new OutputStreamWriter(out);
@@ -112,7 +136,7 @@ public final class B9CFileStreams {
                 }
             }
         }
-        return new FileOutputStream(targetFor(file, append), append);
+        return rawOutput(file, append);
     }
 
     /**
@@ -133,7 +157,7 @@ public final class B9CFileStreams {
     /** @return The stream the app writes through: encrypted, or the file as it is on disk. */
     public static OutputStream outputStreamFor(File file, boolean append) throws IOException {
         OutputStream encrypted = outputFor(file, append);
-        return encrypted != null ? encrypted : new FileOutputStream(targetFor(file, append), append);
+        return encrypted != null ? encrypted : rawOutput(file, append);
     }
 
     /** @return The stream the app reads through: decrypted, or the file as it is on disk. */

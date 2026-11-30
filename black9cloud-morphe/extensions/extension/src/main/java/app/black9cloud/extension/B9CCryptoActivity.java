@@ -110,20 +110,9 @@ public class B9CCryptoActivity extends Activity {
         root.setFitsSystemWindows(true);
 
         ImageView emblem = new ImageView(this);
-        int emblemId = B9CCrypto.resourceId(this, "b9c_dragon_outline", 0);
-        if (emblemId == 0) {
-            emblemId = B9CCrypto.resourceId(this, "b9c_emblem", 0);
-        }
-        if (emblemId != 0) {
-            try {
-                Drawable drawable = getResources().getDrawable(emblemId, getTheme());
-                emblem.setImageDrawable(drawable);
-                emblem.setAdjustViewBounds(true);
-                LinearLayout.LayoutParams emblemParams = new LinearLayout.LayoutParams(dp(60), dp(60));
-                root.addView(emblem, emblemParams);
-            } catch (Exception ignored) {
-                // The emblem is decorative. Without it the screen still works.
-            }
+        if (B9CEmblem.showOn(emblem, "b9c_dragon_outline", "b9c_emblem", true)) {
+            emblem.setAdjustViewBounds(true);
+            root.addView(emblem, new LinearLayout.LayoutParams(dp(64), dp(64)));
         }
 
         passwordInput = passwordField(firstLaunch ? "CREATE MASTER PASSWORD" : "ENTER MASTER PASSWORD", !firstLaunch);

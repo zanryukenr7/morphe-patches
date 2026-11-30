@@ -332,6 +332,7 @@ public final class B9CCrypto {
 
         IntroLauncher.showDeferred(context);
         startSweep();
+        B9CShare.cleanup(context);
     }
 
     /** Starts the launcher activity of the app, as the launcher of the device would. */

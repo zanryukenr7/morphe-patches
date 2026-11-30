@@ -32,13 +32,16 @@ final class IntroLauncher {
             return;
         }
         try {
-            if (B9CCrypto.isInstalled() && !B9CCrypto.isUnlocked()) {
+            // The configuration of the encrypted storage patch is written into the app when it is
+            // patched, so it tells whether that patch is applied even before the app start hook of
+            // that patch has run, whichever of the two hooks the patcher put first.
+            if (B9CProps.read(context, "b9c_crypto.properties") != null && !B9CCrypto.isUnlocked()) {
                 deferred = true;
                 deferredContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
                 return;
             }
         } catch (Throwable ignored) {
-            // The encryption class is not there: show the intro now.
+            // The encryption is not there: show the intro now.
         }
         shown = true;
         start(context);

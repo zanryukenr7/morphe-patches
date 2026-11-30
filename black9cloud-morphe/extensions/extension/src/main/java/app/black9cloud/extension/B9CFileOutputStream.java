@@ -17,13 +17,20 @@ public final class B9CFileOutputStream extends FileOutputStream {
 
     private final OutputStream target;
 
+    /** The throwaway file the superclass opened instead of the file, or null. */
+    private final File discard;
+
     public B9CFileOutputStream(File file) throws IOException {
-        super(B9CFileStreams.targetFor(file, false));
-        target = B9CFileStreams.outputFor(file, false);
+        this(file, false);
     }
 
     public B9CFileOutputStream(File file, boolean append) throws IOException {
-        super(B9CFileStreams.targetFor(file, append), append);
+        this(file, append, B9CFileStreams.discardTargetFor(file));
+    }
+
+    private B9CFileOutputStream(File file, boolean append, File discard) throws IOException {
+        super(B9CFileStreams.targetFor(file, discard), append);
+        this.discard = discard;
         target = B9CFileStreams.outputFor(file, append);
     }
 
@@ -73,14 +80,18 @@ public final class B9CFileOutputStream extends FileOutputStream {
 
     @Override
     public void close() throws IOException {
-        if (target != null) {
-            try {
-                target.close();
-            } finally {
+        try {
+            if (target != null) {
+                try {
+                    target.close();
+                } finally {
+                    super.close();
+                }
+            } else {
                 super.close();
             }
-        } else {
-            super.close();
+        } finally {
+            B9CFileStreams.deleteDiscard(discard);
         }
     }
 }

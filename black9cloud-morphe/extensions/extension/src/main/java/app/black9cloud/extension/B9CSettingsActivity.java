@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -365,6 +364,7 @@ public class B9CSettingsActivity extends Activity {
     }
 
     private void exportPlainZip() {
+        pendingOnly = null;
         String name = getPackageName() + "-plaintext.zip";
         toast("Exporting " + name + "…");
         new Thread(() -> {
@@ -569,19 +569,10 @@ public class B9CSettingsActivity extends Activity {
 
     private ImageView emblem(int size) {
         ImageView view = new ImageView(this);
-        int id = B9CCrypto.resourceId(this, "b9c_dragon_outline", 0);
-        if (id == 0) {
-            id = B9CCrypto.resourceId(this, "b9c_emblem", 0);
+        if (!B9CEmblem.showOn(view, "b9c_dragon_outline", "b9c_emblem", true)) {
+            view.setVisibility(View.GONE);
         }
-        if (id != 0) {
-            try {
-                Drawable drawable = getResources().getDrawable(id, getTheme());
-                view.setImageDrawable(drawable);
-                view.setAdjustViewBounds(true);
-            } catch (Exception ignored) {
-                // Decorative.
-            }
-        }
+        view.setAdjustViewBounds(true);
         view.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return view;
     }
