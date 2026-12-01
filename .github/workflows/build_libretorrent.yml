@@ -8,10 +8,18 @@ on:
   push:
     branches:
       - arena/6a230d79-morphe-patches
+    # The publish step commits the built bundle back to this branch; do not
+    # rebuild when only those files change.
+    paths-ignore:
+      - 'dist-libretorrent/**'
   pull_request:
     branches:
       - main
   workflow_dispatch:
+
+# The publish step pushes the built .mpp and patches-bundle.json to the branch.
+permissions:
+  contents: write
 
 concurrency:
   group: build-libretorrent-${{ github.ref }}
@@ -68,6 +76,42 @@ jobs:
             exit 1
           }
           unzip -p "$MPP" | strings | grep -E "LiquidGlassThemePatch|GlassThemePatch|morphe_glass" | sort -u
+
+      # Morphe Manager adds a patch source from the raw URL of a
+      # patches-bundle.json, so the built .mpp and its manifest are committed
+      # to the branch (same layout as dist-black9cloud on the bundle branch).
+      # Skip on pull_request: the merge ref is not a branch to push to.
+      - name: Publish the bundle to the branch
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir -p dist-libretorrent
+          rm -f dist-libretorrent/*.mpp*
+          cp patches/build/libs/*.mpp dist-libretorrent/
+          MPP=$(basename "$(ls dist-libretorrent/*.mpp | head -n 1)")
+          VERSION=$(sed -nE 's/^version *= *//p' gradle.properties | head -n 1)
+          BASE="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/refs/heads/${GITHUB_REF_NAME}/dist-libretorrent"
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%S)
+          {
+            echo "{"
+            echo "  \"created_at\": \"$NOW\","
+            echo "  \"description\": \"LibreTorrent liquid-glass $VERSION: dark black/translucent glass and light frosted glass with soft pink/blue accents, with one BLACK 9 CLOUD emblem theme button.\","
+            echo "  \"download_url\": \"$BASE/$MPP\","
+            echo "  \"version\": \"$VERSION\""
+            echo "}"
+          } > dist-libretorrent/patches-bundle.json
+          cat dist-libretorrent/patches-bundle.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist-libretorrent
+          git diff --cached --quiet && echo "nothing to commit" && exit 0
+          {
+            echo "chore: Publish LibreTorrent patch bundle [skip ci]"
+            echo
+            echo "Built from ${GITHUB_SHA}."
+          } > /tmp/publish-commit-message.txt
+          git commit -F /tmp/publish-commit-message.txt
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
