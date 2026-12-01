@@ -185,13 +185,16 @@ val liquidGlassThemePatch = patch(
 
         // The two glass themes. Parented to BaseTheme for the app's nav animations, dialog
         // theme, SearchBar style and preference theme, with every color role pinned above.
+        // The decoder names values files after the resource type, so styles must be appended
+        // to styles.xml: ARSCLIB derives the type from the file name, so themes.xml would be
+        // encoded as type "theme" and the style IDs would never resolve.
         // copy = false merges the new styles in without decoding the existing ones.
-        resourceXml("res/values/themes.xml", copy = false).use { themes ->
+        resourceXml("res/values/styles.xml", copy = false).use { styles ->
             listOf(
                 "MorpheGlassDark" to darkGlassColors,
                 "MorpheGlassLight" to lightGlassColors,
             ).forEach { (styleName, colors) ->
-                themes.root.appendChild("style") {
+                styles.root.appendChild("style") {
                     setAttribute("name", styleName)
                     setAttribute("parent", "BaseTheme")
                     colors.forEach { (name, value) ->
